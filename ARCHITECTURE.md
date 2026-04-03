@@ -1,0 +1,242 @@
+# Architecture Document — StreamVault
+
+## System Overview
+
+A minimal private video streaming service where users can anonymously upload videos (up to 1GB), receive a shareable link, and stream playback through the browser.
+
+```
+┌──────────┐       ┌───────────────┐       ┌───────────────┐
+│  Svelte  │──────▶│   Axum API    │──────▶│   MinIO (S3)  │
+│ Frontend │◀──────│    Server     │◀──────│    Storage    │
+└──────────┘       └───────┬───────┘       └───────────────┘
+                           │
+                   ┌───────┴────────┐
+                   │     MySQL      │
+                   │   (metadata)   │
+                   └───────┬────────┘
+                           │
+                   ┌───────┴────────┐
+                   │    FFmpeg      │
+                   │  (background   │
+                   │   transcode)   │
+                   └────────────────┘
+```
+
+## Tech Stack
+
+| Layer       | Choice                | Justification                                                                                                                     |
+|-------------|-----------------------|-----------------------------------------------------------------------------------------------------------------------------------|
+| Backend     | Rust + Axum           | Preferred stack. Axum is async-native, built on Tokio.                                                                            |
+| Frontend    | SvelteKit             | Preferred stack. Lightweight, simple routing.                                                                                     |
+| Database    | MySQL                 | Reliable, supports concurrent access from multiple backend instances for horizontal scaling. Aligns with existing infrastructure. |
+| Storage     | MinIO (S3-compatible) | S3 API for production portability (AWS S3 / Cloudflare R2). Runs locally via Docker for development.                              |
+| Transcoding | FFmpeg (subprocess)   | Industry standard. Called as a subprocess — simpler and more debuggable than Rust bindings.                                       |
+| Playback    | hls.js                | Browser-side HLS player. Widely supported, handles adaptive bitrate.                                                              |
+
+## Core Data Flow
+
+### 1. Upload
+
+```
+User selects file
+  → Frontend validates file size (max 1GB) and MIME type
+  → Frontend calls backend to initiate upload
+  → Backend validates MIME type (video/mp4, video/webm, video/quicktime, etc.)
+  → Backend enforces 1GB file size limit
+  → MIME type validation is performed on both client and server, but server-side validation is the source of truth to prevent spoofing
+  → Backend creates a DB record:
+      id:         UUID
+      share_id:   nanoid (short, URL-friendly)
+      status:     "uploading"
+      format:     original file format
+      created_at: timestamp
+  → Backend initiates S3 multipart upload, returns upload_id + presigned URLs
+  → Frontend uploads chunks directly to MinIO/S3
+  → Frontend notifies backend on completion
+  → Backend completes S3 multipart upload
+  → Backend updates DB: status → "processing"
+  → Backend spawns background transcode task
+  → Video is IMMEDIATELY streamable (raw file served from S3)
+```
+
+**Why S3 multipart upload?**
+
+- S3 handles chunking, retry, and resume natively — no custom chunking logic needed
+- Backend never buffers the full file in memory (memory-safe for 1GB uploads)
+- Works identically with local MinIO and production AWS S3
+- Frontend uploads directly to S3 via presigned URLs, offloading bandwidth from the API server
+
+### 2. Transcoding (Background)
+
+```
+Upload complete
+  → Backend downloads original file from S3 to temp directory
+  → FFmpeg transcodes to HLS:
+      - Output: .m3u8 playlist + .ts segments
+      - Fast preset (-preset ultrafast) to minimize time-to-stream
+      - Single quality level (keeps it simple and fast)
+  → HLS segments are uploaded back to S3
+  → Backend updates DB: status → "ready"
+  → Temp files are cleaned up
+```
+
+**Why shell out to FFmpeg instead of using a Rust library?**
+
+- FFmpeg is battle-tested for every video format and edge case
+- A subprocess is easier to debug, log, and timeout than an in-process library
+- Decoupling transcoding from the server process means a crash in FFmpeg doesn't take down the API
+
+### 3. Streaming / Playback
+
+```
+Viewer opens /v/{share_id}
+  → Frontend requests video metadata from backend
+  → Backend looks up share_id in DB
+
+  If status == "ready" (HLS available):
+    → Frontend initializes hls.js
+    → hls.js fetches .m3u8 playlist via presigned S3 URL
+    → hls.js streams .ts segments progressively via presigned URLs
+
+  If status == "processing" (still transcoding):
+    → Frontend falls back to <video src="..."> with presigned raw file URL
+    → User can watch immediately, just without adaptive bitrate
+```
+
+The system uses presigned URLs for direct S3 access in order to reduce backend load and enable Cloudflare CDN caching. A proxy approach is possible but was avoided due to increased latency and bandwidth costs — the API server should not be in the data path for video content.
+
+**Why HLS?**
+
+- Segment-based: pairs naturally with S3 (each .ts segment is a small file, easy to cache/CDN)
+- Supported in all modern browsers via hls.js (Safari supports it natively)
+- Enables adaptive bitrate streaming if multiple quality levels are added later
+- Progressive playback — user doesn't wait for the full file to buffer
+
+## Database Schema
+
+```sql
+CREATE TABLE videos (
+    id          CHAR(36) PRIMARY KEY,                      -- UUID generated by application
+    share_id    VARCHAR(12) UNIQUE NOT NULL,               -- short, URL-friendly ID (nanoid)
+    status      VARCHAR(20) NOT NULL DEFAULT 'uploading',  -- uploading | processing | ready | failed
+    filename    VARCHAR(255),
+    file_size   BIGINT,
+    mime_type   VARCHAR(100),
+    s3_raw_key  VARCHAR(500),                              -- path to original file in S3
+    s3_hls_key  VARCHAR(500),                              -- path to HLS playlist in S3 (null until ready)
+    created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE INDEX idx_videos_share_id ON videos(share_id);
+```
+
+## S3 Bucket Layout
+
+```
+videos/
+  {video_id}/
+    raw/
+      original.mp4          -- uploaded file
+    hls/
+      playlist.m3u8         -- HLS manifest
+      segment_000.ts        -- HLS segments
+      segment_001.ts
+      ...
+```
+
+## API Endpoints
+
+| Method | Path                        | Description                                   |
+|--------|-----------------------------|-----------------------------------------------|
+| POST   | /api/uploads/initiate       | Create DB record, start S3 multipart          |
+| POST   | /api/uploads/{id}/complete  | Finalize upload, trigger transcode            |
+| GET    | /api/videos/{share_id}      | Get video metadata + presigned streaming URLs |
+
+## Key Design Decisions
+
+### Time-to-Stream Optimization
+
+The system uses a **dual-mode playback** strategy:
+
+1. **Immediate**: As soon as upload completes, the raw file is streamable. Zero processing delay.
+2. **Optimized**: Background transcoding produces HLS. Once ready, playback switches to the optimized format.
+
+This means time-to-stream equals upload time — you can't do better than that without streaming during upload. An alternative approach would be streaming transcoding during upload (processing chunks as they arrive), but this introduces significant coordination complexity — partial segment management, chunk ordering, error recovery mid-stream — for marginal gains over serving the raw file immediately. This tradeoff was intentionally avoided.
+
+### Why MySQL?
+
+While a database is not strictly required for a minimal implementation, MySQL was chosen intentionally to simulate a production-ready system where metadata, processing state, and concurrency must be reliably managed across multiple instances.
+
+- Multiple backend instances can connect to the same database (horizontal scaling)
+- Row-level locking (InnoDB) handles concurrent status updates safely
+- Runs easily in Docker alongside MinIO
+- Production-grade from day one — no migration needed if the system scales
+
+### Horizontal Scaling Strategy
+
+The architecture separates concerns so each layer scales independently:
+
+```
+                  ┌────────────┐
+                  │ Cloudflare │       ← cache HLS segments
+                  └─────┬──────┘
+                        │
+              ┌─────────┴─────────┐
+              │   Load Balancer   │
+              └──┬──────┬──────┬──┘
+                 │      │      │
+              ┌──┴──┐┌──┴──┐┌──┴──┐
+              │ API ││ API ││ API │    ← stateless, scale horizontally
+              └──┬──┘└──┬──┘└──┬──┘
+                 │      │      │
+              ┌──┴──────┴──────┴──┐
+              │       MySQL       │    ← single source of truth
+              └───────────────────┘
+                        │
+            ┌───────────┴────────────┐
+            │ AWS S3 / Cloudflare R2 │ ← object storage scales independently
+            └────────────────────────┘
+
+  Transcode workers can be pulled out into a separate
+  job queue (e.g., RabbitMQ / Redis queue) so they
+  scale independently of API servers.
+```
+
+Transcode workers can be pulled out into a separate job queue (e.g., RabbitMQ / Redis queue) so they scale independently of API servers.
+
+- **API servers**: Stateless — just add more behind a load balancer
+- **Storage**: S3/R2 scales infinitely; Cloudflare CDN caches HLS segments at the edge for read-heavy streaming
+- **Transcoding**: Move to a job queue (Redis/RabbitMQ) so workers scale independently
+- **Database**: MySQL handles concurrent connections well; add read replicas if needed
+
+### Cost Efficiency
+
+- MinIO/S3 locally; AWS S3 or Cloudflare R2 in production — storage is cheap, pay only for what you store. R2 has zero egress fees, making it especially cost-effective for video streaming.
+- HLS segments are static files — perfect for Cloudflare CDN caching (serve once, cache at the edge everywhere)
+- HLS segment duration (~4 seconds) is chosen to balance startup latency and request overhead
+- Transcode workers can scale to zero when idle (no uploads = no compute cost)
+- No always-on GPU instances; FFmpeg runs on CPU with `-preset ultrafast`
+
+## Failure Handling & Reliability
+
+- **Upload failure (incomplete multipart)**: If a frontend upload is abandoned or fails mid-way, incomplete S3 multipart uploads are cleaned up via a lifecycle policy or a periodic cleanup job. The DB record remains in "uploading" status and can be garbage-collected after a timeout.
+- **Transcoding failure**: If FFmpeg exits with a non-zero code, the DB status is set to "failed". The system can retry up to N times with exponential backoff before giving up. Users still have access to the raw file in the meantime.
+- **Partial HLS generation**: If transcoding fails after some segments are written, the incomplete HLS output is deleted from S3. The system falls back to serving the raw file rather than a broken playlist.
+- **Idempotent `/complete` endpoint**: The complete endpoint is idempotent — calling it multiple times for the same upload ID is safe. This handles network retries and frontend re-submissions without creating duplicate transcode jobs.
+- **S3 unavailability**: Upload and streaming failures due to S3 downtime return clear error responses. The system does not attempt to queue uploads in memory — the frontend can retry.
+
+## Observability
+
+- **Structured logging**: All requests are logged with a request ID, video ID, and duration. Upload lifecycle events (initiated, chunk received, completed, transcode started/finished/failed) are logged as structured JSON for easy filtering.
+- **Key metrics**: Upload duration, upload size distribution, transcode duration, transcode success/failure rate, time-to-stream (upload complete → first playback request).
+- **Error tracking**: Failed transcode jobs are logged with FFmpeg stderr output for debugging. Persistent failures (same video failing multiple retries) trigger alerts.
+
+## Known Limitations / Future Work
+
+- **No authentication**: Any user with the share link can view the video. Adding auth (JWT, session-based) is a natural next step.
+- **Single quality level**: Currently transcodes to one HLS quality. Adaptive bitrate (multiple renditions) would improve playback on varying network speeds.
+- **No upload resume in UI**: S3 multipart supports resumable uploads, but the frontend doesn't persist upload state across page reloads yet.
+- **Transcode queue is in-process**: For production, transcoding should be moved to a separate worker pool with a proper job queue.
+- **No video thumbnails**: Could generate poster frames via FFmpeg during transcoding.
+- **No rate limiting or abuse prevention**: Anonymous uploads without limits could be abused.
