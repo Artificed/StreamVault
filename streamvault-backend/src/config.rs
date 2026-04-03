@@ -1,5 +1,6 @@
 use std::env;
 
+#[derive(Clone)]
 pub struct AppConfig {
     pub database_url: String,
     pub server_port: u16,

@@ -4,7 +4,15 @@ mod services;
 
 use axum::{routing::get, Router};
 use config::AppConfig;
+use services::s3::S3Service;
 use sqlx::mysql::MySqlPoolOptions;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub db: sqlx::MySqlPool,
+    pub s3: S3Service,
+    pub config: AppConfig,
+}
 
 #[tokio::main]
 async fn main() {
@@ -22,11 +30,18 @@ async fn main() {
         .await
         .unwrap();
 
-    let app = Router::new().route("/health", get(|| async { "ok" }));
+    let s3 = S3Service::new(&config);
 
-    let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{}", config.server_port))
+    let port = config.server_port;
+    let state = AppState { db, s3, config };
+
+    let app = Router::new()
+        .route("/health", get(|| async { "ok" }))
+        .with_state(state);
+
+    let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}"))
         .await
         .unwrap();
-    tracing::info!("listening on http://0.0.0.0:{}", config.server_port);
+    tracing::info!("listening on http://0.0.0.0:{port}");
     axum::serve(listener, app).await.unwrap();
 }
