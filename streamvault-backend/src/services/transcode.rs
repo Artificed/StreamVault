@@ -1,0 +1,132 @@
+use sqlx::MySqlPool;
+use tokio::process::Command;
+use tokio::time::{timeout, Duration};
+
+use crate::{models::error::AppError, services::s3::S3Service};
+
+const FFMPEG_TIMEOUT: Duration = Duration::from_secs(600); // 10 minutes
+
+pub async fn transcode_to_hls(
+    db: MySqlPool,
+    s3: S3Service,
+    video_id: String,
+    s3_raw_key: String,
+) {
+    if let Err(e) = run_transcode(&db, &s3, &video_id, &s3_raw_key).await {
+        tracing::error!(video_id = %video_id, error = %e, "transcode task failed");
+    }
+}
+
+async fn run_transcode(
+    db: &MySqlPool,
+    s3: &S3Service,
+    video_id: &str,
+    s3_raw_key: &str,
+) -> Result<(), AppError> {
+    let work_dir = std::env::temp_dir().join(video_id);
+    tokio::fs::create_dir_all(&work_dir)
+        .await
+        .map_err(|e| AppError::Transcode(format!("failed to create work dir: {e}")))?;
+
+    let local_raw_path = work_dir.join("input");
+    s3.download_object(s3_raw_key, &local_raw_path).await?;
+
+    let hls_dir = work_dir.join("hls");
+    tokio::fs::create_dir_all(&hls_dir)
+        .await
+        .map_err(|e| AppError::Transcode(format!("failed to create hls dir: {e}")))?;
+
+    let playlist_path = hls_dir.join("index.m3u8");
+    let segment_pattern = hls_dir.join("segment%03d.ts");
+
+    let ffmpeg_result = timeout(
+        FFMPEG_TIMEOUT,
+        Command::new("ffmpeg")
+            .arg("-i").arg(&local_raw_path)
+            .arg("-c:v").arg("libx264")
+            .arg("-preset").arg("ultrafast")
+            .arg("-c:a").arg("aac")
+            .arg("-f").arg("hls")
+            .arg("-hls_time").arg("4")
+            .arg("-hls_playlist_type").arg("vod")
+            .arg("-hls_segment_filename").arg(&segment_pattern)
+            .arg(&playlist_path)
+            .output(),
+    )
+    .await;
+
+    let output = match ffmpeg_result {
+        Err(_) => {
+            tracing::error!(video_id = %video_id, "ffmpeg timed out");
+            set_status_failed(db, video_id).await;
+            cleanup_work_dir(&work_dir).await;
+            return Err(AppError::Transcode("ffmpeg timed out".to_string()));
+        }
+        Ok(Err(e)) => {
+            tracing::error!(video_id = %video_id, error = %e, "failed to spawn ffmpeg");
+            set_status_failed(db, video_id).await;
+            cleanup_work_dir(&work_dir).await;
+            return Err(AppError::Transcode(format!("failed to spawn ffmpeg: {e}")));
+        }
+        Ok(Ok(output)) => output,
+    };
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+        tracing::error!(video_id = %video_id, stderr = %stderr, "ffmpeg exited non-zero");
+        set_status_failed(db, video_id).await;
+        let _ = s3
+            .delete_objects_with_prefix(&format!("videos/{video_id}/hls/"))
+            .await;
+        cleanup_work_dir(&work_dir).await;
+        return Err(AppError::Transcode("ffmpeg exited non-zero".to_string()));
+    }
+
+    // Upload all HLS files to S3
+    let hls_s3_prefix = format!("videos/{video_id}/hls/");
+    let mut entries = tokio::fs::read_dir(&hls_dir)
+        .await
+        .map_err(|e| AppError::Transcode(format!("failed to read hls dir: {e}")))?;
+
+    while let Some(entry) = entries
+        .next_entry()
+        .await
+        .map_err(|e| AppError::Transcode(format!("hls dir entry error: {e}")))?
+    {
+        let fname = entry.file_name();
+        let s3_key = format!("{hls_s3_prefix}{}", fname.to_string_lossy());
+        s3.upload_file(&entry.path(), &s3_key).await?;
+    }
+
+    let hls_key = format!("videos/{video_id}/hls/index.m3u8");
+    sqlx::query(
+        "UPDATE videos SET status = 'ready', s3_hls_key = ?, updated_at = NOW() WHERE id = ?",
+    )
+    .bind(&hls_key)
+    .bind(video_id)
+    .execute(db)
+    .await?;
+
+    tracing::info!(video_id = %video_id, "transcode complete, status -> ready");
+
+    cleanup_work_dir(&work_dir).await;
+
+    Ok(())
+}
+
+async fn set_status_failed(db: &MySqlPool, video_id: &str) {
+    if let Err(e) =
+        sqlx::query("UPDATE videos SET status = 'failed', updated_at = NOW() WHERE id = ?")
+            .bind(video_id)
+            .execute(db)
+            .await
+    {
+        tracing::error!(video_id = %video_id, error = %e, "failed to set video status to failed");
+    }
+}
+
+async fn cleanup_work_dir(path: &std::path::Path) {
+    if let Err(e) = tokio::fs::remove_dir_all(path).await {
+        tracing::warn!(path = %path.display(), error = %e, "failed to clean up work dir");
+    }
+}
