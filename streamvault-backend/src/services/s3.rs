@@ -51,7 +51,7 @@ impl S3Service {
             .key(key)
             .send()
             .await
-            .map_err(|e| AppError::S3(e.to_string()))?;
+            .map_err(|e| AppError::S3(format!("{e:?}")))?;
 
         output
             .upload_id
@@ -66,7 +66,7 @@ impl S3Service {
         part_number: i32,
     ) -> Result<String, AppError> {
         let presign_config = PresigningConfig::expires_in(UPLOAD_PRESIGN_EXPIRY)
-            .map_err(|e| AppError::S3(e.to_string()))?;
+            .map_err(|e| AppError::S3(format!("{e:?}")))?;
 
         let presigned = self
             .client
@@ -77,7 +77,7 @@ impl S3Service {
             .part_number(part_number)
             .presigned(presign_config)
             .await
-            .map_err(|e| AppError::S3(e.to_string()))?;
+            .map_err(|e| AppError::S3(format!("{e:?}")))?;
 
         Ok(presigned.uri().to_string())
     }
@@ -111,7 +111,7 @@ impl S3Service {
             )
             .send()
             .await
-            .map_err(|e| AppError::S3(e.to_string()))?;
+            .map_err(|e| AppError::S3(format!("{e:?}")))?;
 
         Ok(())
     }
@@ -119,7 +119,7 @@ impl S3Service {
     // Returns a presigned URL for streaming/downloading an object.
     pub async fn presign_download(&self, key: &str) -> Result<String, AppError> {
         let presign_config = PresigningConfig::expires_in(DOWNLOAD_PRESIGN_EXPIRY)
-            .map_err(|e| AppError::S3(e.to_string()))?;
+            .map_err(|e| AppError::S3(format!("{e:?}")))?;
 
         let presigned = self
             .client
@@ -128,7 +128,7 @@ impl S3Service {
             .key(key)
             .presigned(presign_config)
             .await
-            .map_err(|e| AppError::S3(e.to_string()))?;
+            .map_err(|e| AppError::S3(format!("{e:?}")))?;
 
         Ok(presigned.uri().to_string())
     }
@@ -143,7 +143,7 @@ impl S3Service {
             .prefix(prefix)
             .send()
             .await
-            .map_err(|e| AppError::S3(e.to_string()))?;
+            .map_err(|e| AppError::S3(format!("{e:?}")))?;
 
         let objects = list.contents();
         if objects.is_empty() {
@@ -169,11 +169,11 @@ impl S3Service {
                 Delete::builder()
                     .set_objects(Some(identifiers))
                     .build()
-                    .map_err(|e| AppError::S3(e.to_string()))?,
+                    .map_err(|e| AppError::S3(format!("{e:?}")))?,
             )
             .send()
             .await
-            .map_err(|e| AppError::S3(e.to_string()))?;
+            .map_err(|e| AppError::S3(format!("{e:?}")))?;
 
         Ok(())
     }
@@ -187,13 +187,13 @@ impl S3Service {
             .key(key)
             .send()
             .await
-            .map_err(|e| AppError::S3(e.to_string()))?;
+            .map_err(|e| AppError::S3(format!("{e:?}")))?;
 
         let bytes = output
             .body
             .collect()
             .await
-            .map_err(|e| AppError::S3(e.to_string()))?
+            .map_err(|e| AppError::S3(format!("{e:?}")))?
             .into_bytes();
 
         tokio::fs::write(dest, bytes)
@@ -216,7 +216,7 @@ impl S3Service {
             .body(ByteStream::from(bytes))
             .send()
             .await
-            .map_err(|e| AppError::S3(e.to_string()))?;
+            .map_err(|e| AppError::S3(format!("{e:?}")))?;
 
         Ok(())
     }

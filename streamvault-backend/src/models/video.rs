@@ -1,8 +1,7 @@
 use chrono::{DateTime, Utc};
 use sqlx::FromRow;
 
-#[derive(Debug, Clone, PartialEq, sqlx::Type)]
-#[sqlx(type_name = "VARCHAR", rename_all = "lowercase")]
+#[derive(Debug, Clone, PartialEq)]
 pub enum VideoStatus {
     Uploading,
     Processing,
@@ -10,10 +9,25 @@ pub enum VideoStatus {
     Failed,
 }
 
+impl TryFrom<String> for VideoStatus {
+    type Error = String;
+
+    fn try_from(s: String) -> Result<Self, Self::Error> {
+        match s.as_str() {
+            "uploading" => Ok(Self::Uploading),
+            "processing" => Ok(Self::Processing),
+            "ready" => Ok(Self::Ready),
+            "failed" => Ok(Self::Failed),
+            other => Err(format!("unknown video status: {other}")),
+        }
+    }
+}
+
 #[derive(Debug, Clone, FromRow)]
 pub struct Video {
     pub id: String,
     pub share_id: String,
+    #[sqlx(try_from = "String")]
     pub status: VideoStatus,
     pub filename: Option<String>,
     pub file_size: Option<i64>,
