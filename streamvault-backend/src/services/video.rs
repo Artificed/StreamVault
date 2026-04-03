@@ -1,0 +1,122 @@
+use sqlx::MySqlPool;
+
+use crate::{
+    models::{
+        error::AppError,
+        video::{Video, VideoStatus},
+    },
+    services::s3::S3Service,
+};
+
+const ALLOWED_MIME_TYPES: &[&str] = &[
+    "video/mp4",
+    "video/webm",
+    "video/quicktime",
+    "video/x-msvideo",
+    "video/x-matroska",
+];
+
+const MAX_FILE_SIZE: i64 = 1_073_741_824; // 1 GiB
+
+pub async fn initiate_upload(
+    db: &MySqlPool,
+    s3: &S3Service,
+    filename: String,
+    file_size: i64,
+    mime_type: String,
+    part_count: u32,
+) -> Result<(Video, String, Vec<String>), AppError> {
+    if !ALLOWED_MIME_TYPES.contains(&mime_type.as_str()) {
+        return Err(AppError::InvalidInput(format!(
+            "unsupported mime type: {mime_type}"
+        )));
+    }
+    if !(1..=MAX_FILE_SIZE).contains(&file_size) {
+        return Err(AppError::InvalidInput(
+            "file size must be between 1 byte and 1GB".to_string(),
+        ));
+    }
+    if !(1..=10_000).contains(&part_count) {
+        return Err(AppError::InvalidInput(
+            "part_count must be between 1 and 10000".to_string(),
+        ));
+    }
+
+    let video_id = uuid::Uuid::new_v4().to_string();
+    let share_id = nanoid::nanoid!(10);
+    let s3_raw_key = format!("videos/{video_id}/raw/{filename}");
+
+    sqlx::query(
+        "INSERT INTO videos (id, share_id, status, filename, file_size, mime_type, s3_raw_key)
+         VALUES (?, ?, 'uploading', ?, ?, ?, ?)",
+    )
+    .bind(&video_id)
+    .bind(&share_id)
+    .bind(&filename)
+    .bind(file_size)
+    .bind(&mime_type)
+    .bind(&s3_raw_key)
+    .execute(db)
+    .await?;
+
+    let upload_id = s3.create_multipart_upload(&s3_raw_key).await?;
+
+    let mut presigned_urls = Vec::with_capacity(part_count as usize);
+    for part_number in 1..=part_count {
+        let url = s3
+            .presign_part_upload(&s3_raw_key, &upload_id, part_number as i32)
+            .await?;
+        presigned_urls.push(url);
+    }
+
+    let video = sqlx::query_as::<_, Video>("SELECT * FROM videos WHERE id = ?")
+        .bind(&video_id)
+        .fetch_one(db)
+        .await?;
+
+    Ok((video, upload_id, presigned_urls))
+}
+
+pub async fn complete_upload(
+    db: &MySqlPool,
+    s3: &S3Service,
+    video_id: &str,
+    upload_id: &str,
+    parts: Vec<(i32, String)>,
+) -> Result<(Video, bool), AppError> {
+    let video = sqlx::query_as::<_, Video>("SELECT * FROM videos WHERE id = ?")
+        .bind(video_id)
+        .fetch_optional(db)
+        .await?
+        .ok_or(AppError::NotFound)?;
+
+    match video.status {
+        VideoStatus::Processing | VideoStatus::Ready => return Ok((video, false)),
+        VideoStatus::Failed => {
+            return Err(AppError::InvalidInput(
+                "upload previously failed".to_string(),
+            ))
+        }
+        VideoStatus::Uploading => {}
+    }
+
+    let s3_raw_key = video
+        .s3_raw_key
+        .as_deref()
+        .ok_or_else(|| AppError::Internal("missing s3_raw_key on video record".to_string()))?;
+
+    s3.complete_multipart_upload(s3_raw_key, upload_id, parts)
+        .await?;
+
+    sqlx::query("UPDATE videos SET status = 'processing', updated_at = NOW() WHERE id = ?")
+        .bind(video_id)
+        .execute(db)
+        .await?;
+
+    let updated_video = sqlx::query_as::<_, Video>("SELECT * FROM videos WHERE id = ?")
+        .bind(video_id)
+        .fetch_one(db)
+        .await?;
+
+    Ok((updated_video, true))
+}
