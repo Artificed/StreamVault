@@ -3,6 +3,7 @@ use std::time::Duration;
 use aws_sdk_s3::{
     config::{Credentials, Region},
     presigning::PresigningConfig,
+    primitives::ByteStream,
     types::{CompletedMultipartUpload, CompletedPart, Delete, ObjectIdentifier},
     Client,
 };
@@ -170,6 +171,49 @@ impl S3Service {
                     .build()
                     .map_err(|e| AppError::S3(e.to_string()))?,
             )
+            .send()
+            .await
+            .map_err(|e| AppError::S3(e.to_string()))?;
+
+        Ok(())
+    }
+
+    // Downloads an S3 object to a local file path.
+    pub async fn download_object(&self, key: &str, dest: &std::path::Path) -> Result<(), AppError> {
+        let output = self
+            .client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .send()
+            .await
+            .map_err(|e| AppError::S3(e.to_string()))?;
+
+        let bytes = output
+            .body
+            .collect()
+            .await
+            .map_err(|e| AppError::S3(e.to_string()))?
+            .into_bytes();
+
+        tokio::fs::write(dest, bytes)
+            .await
+            .map_err(|e| AppError::S3(format!("failed to write file: {e}")))?;
+
+        Ok(())
+    }
+
+    // Uploads a local file to S3 at the given key.
+    pub async fn upload_file(&self, src: &std::path::Path, key: &str) -> Result<(), AppError> {
+        let bytes = tokio::fs::read(src)
+            .await
+            .map_err(|e| AppError::S3(format!("failed to read file: {e}")))?;
+
+        self.client
+            .put_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .body(ByteStream::from(bytes))
             .send()
             .await
             .map_err(|e| AppError::S3(e.to_string()))?;
