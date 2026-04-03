@@ -45,6 +45,7 @@ async fn main() {
         .route("/health", get(|| async { "ok" }))
         .route("/api/uploads/initiate", post(handlers::upload::initiate))
         .route("/api/uploads/{id}/complete", post(handlers::upload::complete))
+        .route("/api/videos/{share_id}", get(handlers::video::get_video))
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}"))

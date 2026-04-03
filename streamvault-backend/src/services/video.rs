@@ -77,6 +77,38 @@ pub async fn initiate_upload(
     Ok((video, upload_id, presigned_urls))
 }
 
+pub async fn get_video_by_share_id(
+    db: &MySqlPool,
+    s3: &S3Service,
+    share_id: &str,
+) -> Result<(Video, Option<String>), AppError> {
+    let video = sqlx::query_as::<_, Video>("SELECT * FROM videos WHERE share_id = ?")
+        .bind(share_id)
+        .fetch_optional(db)
+        .await?
+        .ok_or(AppError::NotFound)?;
+
+    let streaming_url = match video.status {
+        VideoStatus::Ready => {
+            let key = video
+                .s3_hls_key
+                .as_deref()
+                .ok_or_else(|| AppError::Internal("missing s3_hls_key".to_string()))?;
+            Some(s3.presign_download(key).await?)
+        }
+        VideoStatus::Processing => {
+            let key = video
+                .s3_raw_key
+                .as_deref()
+                .ok_or_else(|| AppError::Internal("missing s3_raw_key".to_string()))?;
+            Some(s3.presign_download(key).await?)
+        }
+        _ => None,
+    };
+
+    Ok((video, streaming_url))
+}
+
 pub async fn complete_upload(
     db: &MySqlPool,
     s3: &S3Service,
