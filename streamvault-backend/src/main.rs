@@ -1,8 +1,9 @@
 mod config;
+mod handlers;
 mod models;
 mod services;
 
-use axum::{routing::get, Router};
+use axum::{routing::{get, post}, Router};
 use config::AppConfig;
 use services::s3::S3Service;
 use sqlx::mysql::MySqlPoolOptions;
@@ -16,6 +17,11 @@ pub struct AppState {
 
 #[tokio::main]
 async fn main() {
+    tracing_subscriber::fmt()
+        .json()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .init();
+
     dotenvy::dotenv().ok();
     let config = AppConfig::from_env();
 
@@ -37,6 +43,8 @@ async fn main() {
 
     let app = Router::new()
         .route("/health", get(|| async { "ok" }))
+        .route("/api/uploads/initiate", post(handlers::upload::initiate))
+        .route("/api/uploads/{id}/complete", post(handlers::upload::complete))
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}"))
