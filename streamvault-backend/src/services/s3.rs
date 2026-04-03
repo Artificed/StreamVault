@@ -1,0 +1,179 @@
+use std::time::Duration;
+
+use aws_sdk_s3::{
+    config::{Credentials, Region},
+    presigning::PresigningConfig,
+    types::{CompletedMultipartUpload, CompletedPart, Delete, ObjectIdentifier},
+    Client,
+};
+
+use crate::{config::AppConfig, models::error::AppError};
+
+const UPLOAD_PRESIGN_EXPIRY: Duration = Duration::from_secs(3600); // 1 hour
+const DOWNLOAD_PRESIGN_EXPIRY: Duration = Duration::from_secs(21600); // 6 hours
+
+#[derive(Clone)]
+pub struct S3Service {
+    client: Client,
+    bucket: String,
+}
+
+impl S3Service {
+    pub fn new(config: &AppConfig) -> Self {
+        let creds = Credentials::new(
+            &config.s3_access_key_id,
+            &config.s3_secret_access_key,
+            None,
+            None,
+            "static",
+        );
+        let s3_config = aws_sdk_s3::config::Builder::new()
+            .endpoint_url(&config.s3_endpoint)
+            .credentials_provider(creds)
+            .region(Region::new(config.s3_region.clone()))
+            .force_path_style(true)
+            .behavior_version_latest()
+            .build();
+
+        Self {
+            client: Client::from_conf(s3_config),
+            bucket: config.s3_bucket.clone(),
+        }
+    }
+
+    // Initiates an S3 multipart upload and returns the upload ID.
+    pub async fn create_multipart_upload(&self, key: &str) -> Result<String, AppError> {
+        let output = self
+            .client
+            .create_multipart_upload()
+            .bucket(&self.bucket)
+            .key(key)
+            .send()
+            .await
+            .map_err(|e| AppError::S3(e.to_string()))?;
+
+        output
+            .upload_id
+            .ok_or_else(|| AppError::S3("no upload_id returned".to_string()))
+    }
+
+    // Returns a presigned URL for uploading a single part.
+    pub async fn presign_part_upload(
+        &self,
+        key: &str,
+        upload_id: &str,
+        part_number: i32,
+    ) -> Result<String, AppError> {
+        let presign_config = PresigningConfig::expires_in(UPLOAD_PRESIGN_EXPIRY)
+            .map_err(|e| AppError::S3(e.to_string()))?;
+
+        let presigned = self
+            .client
+            .upload_part()
+            .bucket(&self.bucket)
+            .key(key)
+            .upload_id(upload_id)
+            .part_number(part_number)
+            .presigned(presign_config)
+            .await
+            .map_err(|e| AppError::S3(e.to_string()))?;
+
+        Ok(presigned.uri().to_string())
+    }
+
+    // Completes a multipart upload. `parts` is a list of (part_number, etag) pairs.
+    pub async fn complete_multipart_upload(
+        &self,
+        key: &str,
+        upload_id: &str,
+        parts: Vec<(i32, String)>,
+    ) -> Result<(), AppError> {
+        let completed_parts: Vec<CompletedPart> = parts
+            .into_iter()
+            .map(|(part_number, etag)| {
+                CompletedPart::builder()
+                    .part_number(part_number)
+                    .e_tag(etag)
+                    .build()
+            })
+            .collect();
+
+        self.client
+            .complete_multipart_upload()
+            .bucket(&self.bucket)
+            .key(key)
+            .upload_id(upload_id)
+            .multipart_upload(
+                CompletedMultipartUpload::builder()
+                    .set_parts(Some(completed_parts))
+                    .build(),
+            )
+            .send()
+            .await
+            .map_err(|e| AppError::S3(e.to_string()))?;
+
+        Ok(())
+    }
+
+    // Returns a presigned URL for streaming/downloading an object.
+    pub async fn presign_download(&self, key: &str) -> Result<String, AppError> {
+        let presign_config = PresigningConfig::expires_in(DOWNLOAD_PRESIGN_EXPIRY)
+            .map_err(|e| AppError::S3(e.to_string()))?;
+
+        let presigned = self
+            .client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .presigned(presign_config)
+            .await
+            .map_err(|e| AppError::S3(e.to_string()))?;
+
+        Ok(presigned.uri().to_string())
+    }
+
+    // Deletes all objects whose key starts with `prefix`. Used to clean up
+    // partial HLS segments on transcode failure.
+    pub async fn delete_objects_with_prefix(&self, prefix: &str) -> Result<(), AppError> {
+        let list = self
+            .client
+            .list_objects_v2()
+            .bucket(&self.bucket)
+            .prefix(prefix)
+            .send()
+            .await
+            .map_err(|e| AppError::S3(e.to_string()))?;
+
+        let objects = list.contents();
+        if objects.is_empty() {
+            return Ok(());
+        }
+
+        let identifiers: Vec<ObjectIdentifier> = objects
+            .iter()
+            .filter_map(|obj| {
+                obj.key().map(|k| {
+                    ObjectIdentifier::builder()
+                        .key(k)
+                        .build()
+                        .expect("key is always set")
+                })
+            })
+            .collect();
+
+        self.client
+            .delete_objects()
+            .bucket(&self.bucket)
+            .delete(
+                Delete::builder()
+                    .set_objects(Some(identifiers))
+                    .build()
+                    .map_err(|e| AppError::S3(e.to_string()))?,
+            )
+            .send()
+            .await
+            .map_err(|e| AppError::S3(e.to_string()))?;
+
+        Ok(())
+    }
+}

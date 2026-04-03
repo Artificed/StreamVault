@@ -1,5 +1,6 @@
 mod config;
 mod models;
+mod services;
 
 use axum::{routing::get, Router};
 use config::AppConfig;
