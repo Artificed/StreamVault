@@ -238,17 +238,29 @@ impl S3Service {
     }
 
     // Uploads a local file to S3 at the given key.
-    pub async fn upload_file(&self, src: &std::path::Path, key: &str) -> Result<(), AppError> {
+    // `content_type` is optional; when provided it is set as the object's Content-Type header.
+    pub async fn upload_file(
+        &self,
+        src: &std::path::Path,
+        key: &str,
+        content_type: Option<&str>,
+    ) -> Result<(), AppError> {
         let bytes = tokio::fs::read(src)
             .await
             .map_err(|e| AppError::S3(format!("failed to read file: {e}")))?;
 
-        self.client
+        let mut req = self
+            .client
             .put_object()
             .bucket(&self.bucket)
             .key(key)
-            .body(ByteStream::from(bytes))
-            .send()
+            .body(ByteStream::from(bytes));
+
+        if let Some(ct) = content_type {
+            req = req.content_type(ct);
+        }
+
+        req.send()
             .await
             .map_err(|e| AppError::S3(format!("{e:?}")))?;
 

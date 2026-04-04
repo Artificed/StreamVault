@@ -94,8 +94,10 @@ async fn run_transcode(
         .map_err(|e| AppError::Transcode(format!("hls dir entry error: {e}")))?
     {
         let fname = entry.file_name();
-        let s3_key = format!("{hls_s3_prefix}{}", fname.to_string_lossy());
-        s3.upload_file(&entry.path(), &s3_key).await?;
+        let fname_str = fname.to_string_lossy();
+        let s3_key = format!("{hls_s3_prefix}{fname_str}");
+        let content_type = hls_content_type(&fname_str);
+        s3.upload_file(&entry.path(), &s3_key, content_type).await?;
     }
 
     let hls_key = format!("videos/{video_id}/hls/index.m3u8");
@@ -128,5 +130,17 @@ async fn set_status_failed(db: &MySqlPool, video_id: &str) {
 async fn cleanup_work_dir(path: &std::path::Path) {
     if let Err(e) = tokio::fs::remove_dir_all(path).await {
         tracing::warn!(path = %path.display(), error = %e, "failed to clean up work dir");
+    }
+}
+
+// Maps HLS file extensions to their standard MIME types.
+// Returns `None` for unrecognised extensions so the Content-Type header is omitted.
+fn hls_content_type(filename: &str) -> Option<&'static str> {
+    if filename.ends_with(".m3u8") {
+        Some("application/vnd.apple.mpegurl")
+    } else if filename.ends_with(".ts") {
+        Some("video/MP2T")
+    } else {
+        None
     }
 }
