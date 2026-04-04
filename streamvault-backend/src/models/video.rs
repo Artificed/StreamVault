@@ -34,6 +34,7 @@ pub struct Video {
     pub mime_type: Option<String>,
     pub s3_raw_key: Option<String>,
     pub s3_hls_key: Option<String>,
+    pub upload_id: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

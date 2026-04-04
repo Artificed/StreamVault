@@ -61,6 +61,12 @@ pub async fn initiate_upload(
 
     let upload_id = s3.create_multipart_upload(&s3_raw_key).await?;
 
+    sqlx::query("UPDATE videos SET upload_id = ? WHERE id = ?")
+        .bind(&upload_id)
+        .bind(&video_id)
+        .execute(db)
+        .await?;
+
     let mut presigned_urls = Vec::with_capacity(part_count as usize);
     for part_number in 1..=part_count {
         let url = s3
@@ -193,6 +199,10 @@ pub async fn complete_upload(
             ))
         }
         VideoStatus::Uploading => {}
+    }
+
+    if video.upload_id.as_deref() != Some(upload_id) {
+        return Err(AppError::InvalidInput("invalid upload_id".to_string()));
     }
 
     let s3_raw_key = video
