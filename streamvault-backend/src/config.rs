@@ -12,6 +12,7 @@ pub struct AppConfig {
     pub s3_access_key_id: String,
     pub s3_secret_access_key: String,
     pub cors_origin: String,
+    pub db_pool_size: u32,
 }
 
 impl AppConfig {
@@ -31,6 +32,10 @@ impl AppConfig {
             s3_access_key_id: required("AWS_ACCESS_KEY_ID"),
             s3_secret_access_key: required("AWS_SECRET_ACCESS_KEY"),
             cors_origin: env::var("CORS_ORIGIN").unwrap_or_else(|_| "http://localhost".to_string()),
+            db_pool_size: env::var("DB_POOL_SIZE")
+                .unwrap_or_else(|_| "10".to_string())
+                .parse()
+                .expect("DB_POOL_SIZE must be a valid number"),
         }
     }
 }

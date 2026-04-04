@@ -29,7 +29,7 @@ async fn main() {
     let config = AppConfig::from_env();
 
     let db = MySqlPoolOptions::new()
-        .max_connections(10)
+        .max_connections(config.db_pool_size)
         .connect(&config.database_url)
         .await
         .unwrap();
