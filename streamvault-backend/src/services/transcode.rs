@@ -1,3 +1,4 @@
+use futures::StreamExt;
 use sqlx::MySqlPool;
 use tokio::process::Command;
 use tokio::time::{timeout, Duration};
@@ -5,6 +6,7 @@ use tokio::time::{timeout, Duration};
 use crate::{models::error::AppError, services::s3::S3Service};
 
 const FFMPEG_TIMEOUT: Duration = Duration::from_secs(600); // 10 minutes
+const UPLOAD_CONCURRENCY: usize = 5;
 
 pub async fn transcode_to_hls(
     db: MySqlPool,
@@ -82,23 +84,35 @@ async fn run_transcode(
         return Err(AppError::Transcode("ffmpeg exited non-zero".to_string()));
     }
 
-    // Upload all HLS files to S3
+    // Collect all HLS files then upload them concurrently
     let hls_s3_prefix = format!("videos/{video_id}/hls/");
     let mut entries = tokio::fs::read_dir(&hls_dir)
         .await
         .map_err(|e| AppError::Transcode(format!("failed to read hls dir: {e}")))?;
 
+    let mut files: Vec<(std::path::PathBuf, String, Option<String>)> = Vec::new();
     while let Some(entry) = entries
         .next_entry()
         .await
         .map_err(|e| AppError::Transcode(format!("hls dir entry error: {e}")))?
     {
         let fname = entry.file_name();
-        let fname_str = fname.to_string_lossy();
+        let fname_str = fname.to_string_lossy().into_owned();
         let s3_key = format!("{hls_s3_prefix}{fname_str}");
-        let content_type = hls_content_type(&fname_str);
-        s3.upload_file(&entry.path(), &s3_key, content_type).await?;
+        let content_type = hls_content_type(&fname_str).map(str::to_owned);
+        files.push((entry.path(), s3_key, content_type));
     }
+
+    futures::stream::iter(files)
+        .map(|(path, key, ct)| {
+            let s3 = s3.clone();
+            async move { s3.upload_file(&path, &key, ct.as_deref()).await }
+        })
+        .buffer_unordered(UPLOAD_CONCURRENCY)
+        .collect::<Vec<_>>()
+        .await
+        .into_iter()
+        .collect::<Result<(), _>>()?;
 
     let hls_key = format!("videos/{video_id}/hls/index.m3u8");
     sqlx::query(
@@ -133,8 +147,8 @@ async fn cleanup_work_dir(path: &std::path::Path) {
     }
 }
 
-// Maps HLS file extensions to their standard MIME types.
-// Returns `None` for unrecognised extensions so the Content-Type header is omitted.
+// Maps HLS file extensions to their standard MIME types
+// Returns `None` for unrecognised extensions so the Content-Type header is omitted
 fn hls_content_type(filename: &str) -> Option<&'static str> {
     if filename.ends_with(".m3u8") {
         Some("application/vnd.apple.mpegurl")
