@@ -165,12 +165,14 @@ pub async fn get_hls_manifest(
         .map(|(i, line)| {
             if segment_indices.peek() == Some(&i) {
                 segment_indices.next();
-                url_iter.next().expect("presigned count matches segment count")
+                url_iter
+                    .next()
+                    .ok_or_else(|| AppError::Internal("presigned URL count mismatch".to_string()))
             } else {
-                line.to_string()
+                Ok(line.to_string())
             }
         })
-        .collect();
+        .collect::<Result<Vec<String>, AppError>>()?;
 
     Ok(rewritten.join("\n"))
 }
