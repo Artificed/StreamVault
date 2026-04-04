@@ -52,6 +52,9 @@ User selects file
       created_at: timestamp
   → Backend initiates S3 multipart upload, returns upload_id + presigned URLs
   → Frontend uploads chunks directly to MinIO/S3
+      - 5 MB chunk size (S3 minimum part size)
+      - 3 concurrent upload workers
+      - Each part retried up to 2 times on failure before aborting
   → Frontend notifies backend on completion
   → Backend completes S3 multipart upload
   → Backend updates DB: status → "processing"
@@ -66,16 +69,19 @@ User selects file
 - Works identically with local MinIO and production AWS S3
 - Frontend uploads directly to S3 via presigned URLs, offloading bandwidth from the API server
 
+**Presigned URL handling**: The backend maintains two S3 clients — one for internal operations (using the Docker-internal MinIO endpoint) and a separate presign client configured with `S3_PUBLIC_URL` (the browser-reachable endpoint). Presigning is local math with no network call; it bakes the endpoint URL into the output string, so the presign client must use a hostname the browser can reach. Upload presigned URLs expire after 1 hour; download/streaming URLs expire after 6 hours.
+
 ### 2. Transcoding (Background)
 
 ```
 Upload complete
   → Backend downloads original file from S3 to temp directory
-  → FFmpeg transcodes to HLS:
+  → FFmpeg transcodes to HLS (10-minute timeout to prevent hanging processes):
       - Output: .m3u8 playlist + .ts segments
       - Fast preset (-preset ultrafast) to minimize time-to-stream
       - Single quality level (keeps it simple and fast)
-  → HLS segments are uploaded back to S3
+  → HLS segments are uploaded concurrently to S3 (5 parallel uploads)
+      - Content-Type set per file: application/vnd.apple.mpegurl for .m3u8, video/MP2T for .ts
   → Backend updates DB: status → "ready"
   → Temp files are cleaned up
 ```
@@ -89,21 +95,25 @@ Upload complete
 ### 3. Streaming / Playback
 
 ```
-Viewer opens /v/{share_id}
+Viewer opens /watch/{share_id}
   → Frontend requests video metadata from backend
   → Backend looks up share_id in DB
 
   If status == "ready" (HLS available):
     → Frontend initializes hls.js
-    → hls.js fetches .m3u8 playlist via presigned S3 URL
-    → hls.js streams .ts segments progressively via presigned URLs
+    → hls.js fetches .m3u8 via backend manifest proxy (/api/videos/{share_id}/manifest)
+    → Backend downloads .m3u8 from S3, rewrites segment lines with fresh presigned URLs
+    → hls.js streams .ts segments progressively via those presigned URLs
 
   If status == "processing" (still transcoding):
     → Frontend falls back to <video src="..."> with presigned raw file URL
     → User can watch immediately, just without adaptive bitrate
+    → Frontend polls backend every 5 seconds until status changes to "ready", then switches to HLS
 ```
 
 The system uses presigned URLs for direct S3 access in order to reduce backend load and enable Cloudflare CDN caching. A proxy approach is possible but was avoided due to increased latency and bandwidth costs — the API server should not be in the data path for video content.
+
+The one exception is the HLS manifest: the backend acts as a manifest proxy that downloads the `.m3u8` from S3, rewrites each segment line with a fresh presigned URL, and returns the modified playlist to the client. This is necessary because `.m3u8` playlists reference segment files by relative path — those paths need to become presigned S3 URLs for the browser to fetch them directly. The manifest itself is small (a few KB), so proxying it has negligible cost compared to the alternative of rewriting the manifest at transcode time (which would bake in expiring URLs).
 
 **Why HLS?**
 
@@ -122,6 +132,7 @@ CREATE TABLE videos (
     filename    VARCHAR(255),
     file_size   BIGINT,
     mime_type   VARCHAR(100),
+    upload_id   VARCHAR(255),                               -- S3 multipart upload ID (for completing the upload)
     s3_raw_key  VARCHAR(500),                              -- path to original file in S3
     s3_hls_key  VARCHAR(500),                              -- path to HLS playlist in S3 (null until ready)
     created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -147,12 +158,14 @@ videos/
 
 ## API Endpoints
 
-| Method | Path                        | Description                                   |
-|--------|-----------------------------|-----------------------------------------------|
-| POST   | /api/uploads/initiate       | Create DB record, start S3 multipart          |
-| POST   | /api/uploads/{id}/complete  | Finalize upload, trigger transcode            |
-| GET    | /api/videos                 | List recent uploads (newest 50, excl. in-progress uploads) |
-| GET    | /api/videos/{share_id}      | Get video metadata + presigned streaming URLs |
+| Method | Path                                 | Description                                                |
+|--------|--------------------------------------|------------------------------------------------------------|
+| GET    | /health                              | Health check (returns "ok")                                |
+| POST   | /api/uploads/initiate                | Create DB record, start S3 multipart                       |
+| POST   | /api/uploads/{id}/complete           | Finalize upload, trigger transcode                         |
+| GET    | /api/videos                          | List recent uploads (newest 50, excl. in-progress uploads) |
+| GET    | /api/videos/{share_id}               | Get video metadata + presigned streaming URLs              |
+| GET    | /api/videos/{share_id}/manifest      | HLS manifest proxy — rewrites segment URLs with presigned S3 URLs |
 
 ## Key Design Decisions
 
