@@ -166,15 +166,14 @@ impl S3Service {
 
         let identifiers: Vec<ObjectIdentifier> = objects
             .iter()
-            .filter_map(|obj| {
-                obj.key().map(|k| {
-                    ObjectIdentifier::builder()
-                        .key(k)
-                        .build()
-                        .expect("key is always set")
-                })
+            .filter_map(|obj| obj.key())
+            .map(|k| {
+                ObjectIdentifier::builder()
+                    .key(k)
+                    .build()
+                    .map_err(|e| AppError::S3(format!("failed to build object identifier: {e}")))
             })
-            .collect();
+            .collect::<Result<Vec<_>, _>>()?;
 
         self.client
             .delete_objects()
