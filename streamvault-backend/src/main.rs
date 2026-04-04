@@ -8,6 +8,7 @@ use config::AppConfig;
 use services::s3::S3Service;
 use sqlx::mysql::MySqlPoolOptions;
 use tower_http::cors::{Any, CorsLayer};
+use tower_http::trace::TraceLayer;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -54,6 +55,7 @@ async fn main() {
         .route("/api/videos/{share_id}", get(handlers::video::get_video))
         .route("/api/videos/{share_id}/manifest", get(handlers::video::get_manifest))
         .layer(cors)
+        .layer(TraceLayer::new_for_http())
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}"))
