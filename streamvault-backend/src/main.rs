@@ -7,7 +7,8 @@ use axum::{routing::{get, post}, Router};
 use config::AppConfig;
 use services::s3::S3Service;
 use sqlx::mysql::MySqlPoolOptions;
-use tower_http::cors::{Any, CorsLayer};
+use axum::http::{header, HeaderValue, Method};
+use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 
 #[derive(Clone)]
@@ -43,10 +44,16 @@ async fn main() {
     let port = config.server_port;
     let state = AppState { db, s3, config };
 
+    let cors_origin: HeaderValue = state
+        .config
+        .cors_origin
+        .parse()
+        .expect("CORS_ORIGIN must be a valid origin");
+
     let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods(Any)
-        .allow_headers(Any);
+        .allow_origin(cors_origin)
+        .allow_methods([Method::GET, Method::POST])
+        .allow_headers([header::CONTENT_TYPE]);
 
     let app = Router::new()
         .route("/health", get(|| async { "ok" }))

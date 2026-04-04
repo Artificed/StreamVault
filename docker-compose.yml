@@ -45,6 +45,7 @@ services:
       AWS_REGION: ${AWS_REGION}
       RUST_LOG: ${RUST_LOG}
       API_BASE_URL: ${API_BASE_URL}
+      CORS_ORIGIN: ${CORS_ORIGIN}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
       interval: 10s

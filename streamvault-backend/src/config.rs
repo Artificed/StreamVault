@@ -11,6 +11,7 @@ pub struct AppConfig {
     pub s3_region: String,
     pub s3_access_key_id: String,
     pub s3_secret_access_key: String,
+    pub cors_origin: String,
 }
 
 impl AppConfig {
@@ -29,6 +30,7 @@ impl AppConfig {
             s3_region: env::var("AWS_REGION").unwrap_or_else(|_| "us-east-1".to_string()),
             s3_access_key_id: required("AWS_ACCESS_KEY_ID"),
             s3_secret_access_key: required("AWS_SECRET_ACCESS_KEY"),
+            cors_origin: env::var("CORS_ORIGIN").unwrap_or_else(|_| "http://localhost".to_string()),
         }
     }
 }
