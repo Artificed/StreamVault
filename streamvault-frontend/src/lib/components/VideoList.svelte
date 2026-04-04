@@ -23,10 +23,43 @@
 		}
 	}
 
-	onMount(load);
+	let pollInterval: ReturnType<typeof setInterval> | null = null;
+
+	function startPolling() {
+		if (pollInterval) return;
+		pollInterval = setInterval(async () => {
+			try {
+				const videos = await getVideos();
+				state = { phase: 'done', videos };
+				if (!videos.some((v) => v.status === 'processing')) {
+					stopPolling();
+				}
+			} catch {
+				// silently ignore poll errors
+			}
+		}, 5000);
+	}
+
+	function stopPolling() {
+		if (pollInterval) {
+			clearInterval(pollInterval);
+			pollInterval = null;
+		}
+	}
+
+	onMount(() => {
+		load();
+		return stopPolling;
+	});
 
 	$effect(() => {
 		if (refreshKey > 0) load();
+	});
+
+	$effect(() => {
+		if (state.phase === 'done' && state.videos.some((v) => v.status === 'processing')) {
+			startPolling();
+		}
 	});
 
 	function formatDate(iso: string): string {
@@ -73,7 +106,7 @@
 								· {formatDate(video.created_at)}
 							</p>
 						</div>
-						{#if video.status === 'ready'}
+						{#if video.status === 'ready' || video.status === 'processing'}
 							<a
 								href="/watch/{video.share_id}"
 								class="text-primary shrink-0 text-sm font-medium underline-offset-4 hover:underline"
