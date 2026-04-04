@@ -16,8 +16,3 @@ export interface CompleteUploadResponse {
 	status: string;
 }
 
-export type UploadState =
-	| { phase: 'idle' }
-	| { phase: 'uploading'; progress: number }
-	| { phase: 'done'; shareId: string }
-	| { phase: 'error'; message: string };

@@ -1,0 +1,110 @@
+import { PUBLIC_API_URL } from '$env/static/public';
+import type { CompleteUploadResponse, InitiateUploadResponse, PartEtag } from '$lib/types/video';
+
+const CHUNK_SIZE = 5 * 1024 * 1024; // 5 MB — S3 minimum part size
+const MAX_RETRIES = 2;
+const CONCURRENCY = 3;
+
+export async function initiateUpload(file: File): Promise<InitiateUploadResponse> {
+	const partCount = Math.ceil(file.size / CHUNK_SIZE);
+	const res = await fetch(`${PUBLIC_API_URL}/api/uploads/initiate`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+			filename: file.name,
+			file_size: file.size,
+			mime_type: file.type,
+			part_count: partCount
+		})
+	});
+	if (!res.ok) {
+		const text = await res.text();
+		throw new Error(`Upload initiation failed: ${res.status} ${text}`);
+	}
+	return res.json() as Promise<InitiateUploadResponse>;
+}
+
+export async function completeUpload(
+	videoId: string,
+	uploadId: string,
+	parts: PartEtag[]
+): Promise<CompleteUploadResponse> {
+	const res = await fetch(`${PUBLIC_API_URL}/api/uploads/${videoId}/complete`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ upload_id: uploadId, parts })
+	});
+	if (!res.ok) {
+		const text = await res.text();
+		throw new Error(`Upload completion failed: ${res.status} ${text}`);
+	}
+	return res.json() as Promise<CompleteUploadResponse>;
+}
+
+async function uploadPartWithRetry(
+	url: string,
+	chunk: Blob,
+	partNumber: number,
+	signal: AbortSignal
+): Promise<string> {
+	let lastError: Error | null = null;
+
+	for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+		try {
+			const res = await fetch(url, { method: 'PUT', body: chunk, signal });
+			if (!res.ok) {
+				throw new Error(`Part ${partNumber} returned HTTP ${res.status}`);
+			}
+			// S3 returns ETag as a quoted string e.g. "abc123" — strip the quotes
+			const etag = (res.headers.get('ETag') ?? '').replace(/"/g, '');
+			if (!etag) throw new Error(`Part ${partNumber}: missing ETag in response`);
+			return etag;
+		} catch (err) {
+			if (signal.aborted) throw err;
+			lastError = err instanceof Error ? err : new Error(String(err));
+		}
+	}
+
+	throw lastError ?? new Error(`Part ${partNumber} upload failed after retries`);
+}
+
+export async function uploadFile(
+	file: File,
+	onProgress: (uploadedBytes: number) => void,
+	signal: AbortSignal
+): Promise<string> {
+	const { video_id, upload_id, presigned_urls, share_id } = await initiateUpload(file);
+
+	const totalParts = presigned_urls.length;
+	const uploadedPerPart = new Array<number>(totalParts).fill(0);
+	const parts: PartEtag[] = new Array(totalParts);
+
+	// Concurrency pool: CONCURRENCY workers each grab the next available part
+	let nextIndex = 0;
+
+	async function worker(): Promise<void> {
+		while (nextIndex < totalParts) {
+			const index = nextIndex++;
+			const url = presigned_urls[index];
+			const start = index * CHUNK_SIZE;
+			const end = Math.min(start + CHUNK_SIZE, file.size);
+			const chunk = file.slice(start, end);
+
+			const etag = await uploadPartWithRetry(url, chunk, index + 1, signal);
+
+			parts[index] = { part_number: index + 1, etag };
+			uploadedPerPart[index] = end - start;
+			onProgress(uploadedPerPart.reduce((a, b) => a + b, 0));
+		}
+	}
+
+	const workers: Promise<void>[] = [];
+	for (let i = 0; i < Math.min(CONCURRENCY, totalParts); i++) {
+		workers.push(worker());
+	}
+	await Promise.all(workers);
+
+	await completeUpload(video_id, upload_id, parts);
+
+	return share_id;
+}
