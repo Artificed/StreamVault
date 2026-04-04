@@ -14,6 +14,7 @@
 	let viewState: ViewState = $state({ phase: 'loading' });
 	let videoEl: HTMLVideoElement | undefined = $state();
 	let hlsInstance: import('hls.js').default | null = null;
+	let pollInterval: ReturnType<typeof setInterval> | null = null;
 
 	async function loadVideo() {
 		try {
@@ -33,8 +34,45 @@
 		}
 	}
 
+	async function initHls(streamingUrl: string) {
+		const Hls = (await import('hls.js')).default;
+		if (!videoEl) return;
+
+		if (Hls.isSupported()) {
+			const hls = new Hls();
+			hlsInstance = hls;
+			hls.loadSource(streamingUrl);
+			hls.attachMedia(videoEl);
+		} else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
+			videoEl.src = streamingUrl;
+		}
+	}
+
+	function startPolling() {
+		pollInterval = setInterval(async () => {
+			try {
+				const res = await fetch(`${PUBLIC_API_URL}/api/videos/${shareId}`);
+				if (!res.ok) return;
+				const video: VideoResponse = await res.json();
+
+				if (video.status === 'processing') return;
+
+				clearInterval(pollInterval!);
+				pollInterval = null;
+				viewState = { phase: 'loaded', video };
+
+				if (video.status === 'ready' && video.streaming_url) {
+					await initHls(video.streaming_url);
+				}
+			} catch {
+				// network blip — keep polling
+			}
+		}, 5000);
+	}
+
 	onDestroy(() => {
 		hlsInstance?.destroy();
+		if (pollInterval) clearInterval(pollInterval);
 	});
 
 	onMount(async () => {
@@ -43,19 +81,14 @@
 		if (viewState.phase !== 'loaded') return;
 		const video = viewState.video;
 
+		if (video.status === 'processing') {
+			startPolling();
+			return;
+		}
+
 		if (video.status !== 'ready' || !video.streaming_url) return;
 
-		const Hls = (await import('hls.js')).default;
-		if (!videoEl) return;
-
-		if (Hls.isSupported()) {
-			const hls = new Hls();
-			hlsInstance = hls;
-			hls.loadSource(video.streaming_url);
-			hls.attachMedia(videoEl);
-		} else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
-			videoEl.src = video.streaming_url;
-		}
+		await initHls(video.streaming_url);
 	});
 </script>
 
