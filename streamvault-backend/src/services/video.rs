@@ -71,13 +71,11 @@ pub async fn initiate_upload(
         .execute(db)
         .await?;
 
-    let mut presigned_urls = Vec::with_capacity(part_count as usize);
-    for part_number in 1..=part_count {
-        let url = s3
-            .presign_part_upload(&s3_raw_key, &upload_id, part_number as i32)
-            .await?;
-        presigned_urls.push(url);
-    }
+    let presigned_urls: Vec<String> = futures::future::try_join_all(
+        (1..=part_count)
+            .map(|part_number| s3.presign_part_upload(&s3_raw_key, &upload_id, part_number as i32)),
+    )
+    .await?;
 
     let video = sqlx::query_as::<_, Video>("SELECT * FROM videos WHERE id = ?")
         .bind(&video_id)
