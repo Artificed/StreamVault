@@ -158,3 +158,30 @@ fn hls_content_type(filename: &str) -> Option<&'static str> {
         None
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn m3u8_returns_correct_content_type() {
+        assert_eq!(hls_content_type("index.m3u8"), Some("application/vnd.apple.mpegurl"));
+    }
+
+    #[test]
+    fn ts_returns_correct_content_type() {
+        assert_eq!(hls_content_type("segment000.ts"), Some("video/MP2T"));
+    }
+
+    #[test]
+    fn unknown_extension_returns_none() {
+        assert_eq!(hls_content_type("readme.txt"), None);
+        assert_eq!(hls_content_type("file"), None);
+    }
+
+    #[test]
+    fn ts_match_uses_ends_with_not_exact() {
+        assert_eq!(hls_content_type("segment001.ts"), Some("video/MP2T"));
+        assert_eq!(hls_content_type("segment999.ts"), Some("video/MP2T"));
+    }
+}
