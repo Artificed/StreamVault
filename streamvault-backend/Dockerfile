@@ -30,4 +30,6 @@ COPY --from=builder /app/migrations /app/migrations
 
 WORKDIR /app
 
+EXPOSE 8080
+
 CMD ["streamvault-backend"]
