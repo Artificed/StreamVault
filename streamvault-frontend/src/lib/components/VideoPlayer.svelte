@@ -2,7 +2,7 @@
 	import { onMount, onDestroy } from 'svelte';
 	import { PUBLIC_API_URL } from '$env/static/public';
 	import type { VideoResponse } from '$lib/types/video';
-	import { Card, CardContent } from '$lib/components/ui/card';
+	import { Card, CardContent, CardHeader, CardTitle } from '$lib/components/ui/card';
 
 	let { shareId }: { shareId: string } = $props();
 
@@ -99,6 +99,11 @@
 </script>
 
 <Card>
+	{#if viewState.phase === 'loaded' && viewState.video.filename}
+		<CardHeader>
+			<CardTitle class="truncate">{viewState.video.filename}</CardTitle>
+		</CardHeader>
+	{/if}
 	<CardContent class="p-4 space-y-4">
 		{#if viewState.phase === 'loading'}
 			<p class="text-muted-foreground text-sm">Loading...</p>

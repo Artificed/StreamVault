@@ -10,7 +10,8 @@
 </svelte:head>
 
 <main class="flex min-h-screen flex-col items-center justify-center bg-slate-50 p-4">
-	<div class="w-full max-w-3xl">
+	<div class="w-full max-w-3xl space-y-3">
+		<a href="/" class="text-muted-foreground hover:text-foreground text-sm">← Back</a>
 		<VideoPlayer {shareId} />
 	</div>
 </main>
