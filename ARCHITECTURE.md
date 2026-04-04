@@ -151,6 +151,7 @@ videos/
 |--------|-----------------------------|-----------------------------------------------|
 | POST   | /api/uploads/initiate       | Create DB record, start S3 multipart          |
 | POST   | /api/uploads/{id}/complete  | Finalize upload, trigger transcode            |
+| GET    | /api/videos                 | List recent uploads (newest 50, excl. in-progress uploads) |
 | GET    | /api/videos/{share_id}      | Get video metadata + presigned streaming URLs |
 
 ## Key Design Decisions
