@@ -53,3 +53,62 @@ impl IntoResponse for AppError {
         (status, Json(json!({ "error": client_message }))).into_response()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use http_body_util::BodyExt;
+
+    async fn body_json(res: axum::response::Response) -> serde_json::Value {
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[tokio::test]
+    async fn not_found_returns_404() {
+        let res = AppError::NotFound.into_response();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        let body = body_json(res).await;
+        assert_eq!(body["error"], "not found");
+    }
+
+    #[tokio::test]
+    async fn invalid_input_returns_400_with_message() {
+        let res = AppError::InvalidInput("bad mime type".to_string()).into_response();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        let body = body_json(res).await;
+        assert_eq!(body["error"], "bad mime type");
+    }
+
+    #[tokio::test]
+    async fn database_error_returns_500_without_leaking_details() {
+        let db_err = sqlx::Error::RowNotFound;
+        let res = AppError::Database(db_err).into_response();
+        assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let body = body_json(res).await;
+        assert_eq!(body["error"], "internal server error");
+        // Ensure the raw sqlx error text is NOT in the response
+        let body_str = body.to_string();
+        assert!(!body_str.contains("RowNotFound"));
+    }
+
+    #[tokio::test]
+    async fn s3_error_returns_500_without_leaking_details() {
+        let res = AppError::S3("AccessDenied on bucket streamvault".to_string()).into_response();
+        assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let body = body_json(res).await;
+        assert_eq!(body["error"], "internal server error");
+        let body_str = body.to_string();
+        assert!(!body_str.contains("AccessDenied"));
+    }
+
+    #[tokio::test]
+    async fn transcode_error_returns_500_with_generic_message() {
+        let res = AppError::Transcode("ffmpeg exited non-zero".to_string()).into_response();
+        assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let body = body_json(res).await;
+        assert_eq!(body["error"], "transcode failed");
+        let body_str = body.to_string();
+        assert!(!body_str.contains("ffmpeg"));
+    }
+}
