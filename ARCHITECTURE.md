@@ -148,9 +148,9 @@ CREATE INDEX idx_videos_share_id ON videos(share_id);
 videos/
   {video_id}/
     raw/
-      original.mp4          -- uploaded file
+      {original_filename}   -- uploaded file (preserves original name)
     hls/
-      playlist.m3u8         -- HLS manifest
+      index.m3u8            -- HLS manifest
       segment_000.ts        -- HLS segments
       segment_001.ts
       ...
