@@ -1,5 +1,6 @@
 use axum::{
     extract::{Path, State},
+    http::header,
     response::IntoResponse,
     Json,
 };
@@ -24,8 +25,13 @@ pub async fn get_video(
     State(state): State<AppState>,
     Path(share_id): Path<String>,
 ) -> Result<impl IntoResponse, AppError> {
-    let (video, streaming_url) =
-        video_service::get_video_by_share_id(&state.db, &state.s3, &share_id).await?;
+    let (video, streaming_url) = video_service::get_video_by_share_id(
+        &state.db,
+        &state.s3,
+        &share_id,
+        &state.config.api_base_url,
+    )
+    .await?;
 
     let status = match video.status {
         VideoStatus::Uploading => "uploading",
@@ -41,4 +47,16 @@ pub async fn get_video(
         filename: video.filename,
         streaming_url,
     }))
+}
+
+pub async fn get_manifest(
+    State(state): State<AppState>,
+    Path(share_id): Path<String>,
+) -> Result<impl IntoResponse, AppError> {
+    let content = video_service::get_hls_manifest(&state.db, &state.s3, &share_id).await?;
+
+    Ok((
+        [(header::CONTENT_TYPE, "application/vnd.apple.mpegurl")],
+        content,
+    ))
 }

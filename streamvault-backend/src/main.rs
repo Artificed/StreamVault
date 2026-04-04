@@ -52,6 +52,7 @@ async fn main() {
         .route("/api/uploads/initiate", post(handlers::upload::initiate))
         .route("/api/uploads/{id}/complete", post(handlers::upload::complete))
         .route("/api/videos/{share_id}", get(handlers::video::get_video))
+        .route("/api/videos/{share_id}/manifest", get(handlers::video::get_manifest))
         .layer(cors)
         .with_state(state);
 

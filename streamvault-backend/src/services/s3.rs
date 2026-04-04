@@ -217,6 +217,28 @@ impl S3Service {
         Ok(())
     }
 
+    // Downloads an S3 object and returns its contents as a UTF-8 string.
+    pub async fn download_object_as_text(&self, key: &str) -> Result<String, AppError> {
+        let output = self
+            .client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .send()
+            .await
+            .map_err(|e| AppError::S3(format!("{e:?}")))?;
+
+        let bytes = output
+            .body
+            .collect()
+            .await
+            .map_err(|e| AppError::S3(format!("failed to read body: {e}")))?
+            .into_bytes();
+
+        String::from_utf8(bytes.to_vec())
+            .map_err(|e| AppError::S3(format!("object is not valid UTF-8: {e}")))
+    }
+
     // Uploads a local file to S3 at the given key.
     pub async fn upload_file(&self, src: &std::path::Path, key: &str) -> Result<(), AppError> {
         let bytes = tokio::fs::read(src)

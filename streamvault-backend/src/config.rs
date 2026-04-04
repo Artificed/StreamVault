@@ -4,6 +4,7 @@ use std::env;
 pub struct AppConfig {
     pub database_url: String,
     pub server_port: u16,
+    pub api_base_url: String,
     pub s3_endpoint: String,
     pub s3_public_url: String,
     pub s3_bucket: String,
@@ -20,6 +21,8 @@ impl AppConfig {
                 .unwrap_or_else(|_| "8080".to_string())
                 .parse()
                 .expect("SERVER_PORT must be a valid port number"),
+            api_base_url: env::var("API_BASE_URL")
+                .unwrap_or_else(|_| "http://localhost:8080".to_string()),
             s3_endpoint: required("S3_ENDPOINT"),
             s3_public_url: env::var("S3_PUBLIC_URL").unwrap_or_else(|_| required("S3_ENDPOINT")),
             s3_bucket: required("S3_BUCKET_NAME"),

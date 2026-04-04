@@ -81,6 +81,7 @@ pub async fn get_video_by_share_id(
     db: &MySqlPool,
     s3: &S3Service,
     share_id: &str,
+    api_base_url: &str,
 ) -> Result<(Video, Option<String>), AppError> {
     let video = sqlx::query_as::<_, Video>("SELECT * FROM videos WHERE share_id = ?")
         .bind(share_id)
@@ -90,11 +91,8 @@ pub async fn get_video_by_share_id(
 
     let streaming_url = match video.status {
         VideoStatus::Ready => {
-            let key = video
-                .s3_hls_key
-                .as_deref()
-                .ok_or_else(|| AppError::Internal("missing s3_hls_key".to_string()))?;
-            Some(s3.presign_download(key).await?)
+            // Return the backend manifest proxy URL so hls.js gets presigned segment URLs.
+            Some(format!("{api_base_url}/api/videos/{share_id}/manifest"))
         }
         VideoStatus::Processing => {
             let key = video
@@ -107,6 +105,51 @@ pub async fn get_video_by_share_id(
     };
 
     Ok((video, streaming_url))
+}
+
+/// Downloads the HLS playlist from S3, rewrites each segment line with a
+/// presigned URL, and returns the modified m3u8 content.
+pub async fn get_hls_manifest(
+    db: &MySqlPool,
+    s3: &S3Service,
+    share_id: &str,
+) -> Result<String, AppError> {
+    let video = sqlx::query_as::<_, Video>("SELECT * FROM videos WHERE share_id = ?")
+        .bind(share_id)
+        .fetch_optional(db)
+        .await?
+        .ok_or(AppError::NotFound)?;
+
+    if !matches!(video.status, VideoStatus::Ready) {
+        return Err(AppError::InvalidInput("video is not ready".to_string()));
+    }
+
+    let hls_key = video
+        .s3_hls_key
+        .ok_or_else(|| AppError::Internal("missing s3_hls_key".to_string()))?;
+
+    // Derive the HLS directory prefix from the key, e.g. "videos/{id}/hls/"
+    let hls_prefix = hls_key
+        .rsplitn(2, '/')
+        .nth(1)
+        .map(|p| format!("{p}/"))
+        .ok_or_else(|| AppError::Internal("invalid hls_key format".to_string()))?;
+
+    let content = s3.download_object_as_text(&hls_key).await?;
+
+    let mut rewritten = Vec::new();
+    for line in content.lines() {
+        if line.is_empty() || line.starts_with('#') {
+            rewritten.push(line.to_string());
+        } else {
+            // Segment filename — replace with a presigned URL.
+            let segment_key = format!("{hls_prefix}{line}");
+            let presigned = s3.presign_download(&segment_key).await?;
+            rewritten.push(presigned);
+        }
+    }
+
+    Ok(rewritten.join("\n"))
 }
 
 pub async fn complete_upload(

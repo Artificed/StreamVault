@@ -48,6 +48,7 @@ services:
       S3_BUCKET_NAME: ${S3_BUCKET_NAME}
       AWS_REGION: ${AWS_REGION}
       RUST_LOG: ${RUST_LOG}
+      API_BASE_URL: ${API_BASE_URL}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
       interval: 10s
