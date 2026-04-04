@@ -58,7 +58,10 @@ services:
         condition: service_healthy
 
   frontend:
-    build: ./streamvault-frontend
+    build:
+      context: ./streamvault-frontend
+      args:
+        PUBLIC_API_URL: ${PUBLIC_API_URL}
     ports:
       - "80:3000"
     environment:
