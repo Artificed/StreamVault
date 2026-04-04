@@ -121,6 +121,7 @@
 			<p class="text-muted-foreground text-sm">Video is still being processed. Playing raw file in the meantime.</p>
 			{#if viewState.video.streaming_url}
 				<video controls class="w-full rounded-md bg-black" src={viewState.video.streaming_url}>
+					<track kind="captions" />
 					Your browser does not support the video tag.
 				</video>
 			{:else}
@@ -129,6 +130,7 @@
 
 		{:else if viewState.video.status === 'ready'}
 			<video bind:this={videoEl} controls class="w-full rounded-md bg-black">
+				<track kind="captions" />
 				Your browser does not support the video tag.
 			</video>
 		{/if}

@@ -1,8 +1,8 @@
 <script lang="ts">
 	import VideoPlayer from '$lib/components/VideoPlayer.svelte';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 
-	const shareId = $page.params.shareId;
+	let shareId = $derived(page.params.shareId!);
 </script>
 
 <svelte:head>
