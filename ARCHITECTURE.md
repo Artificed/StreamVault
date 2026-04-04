@@ -48,7 +48,7 @@ User selects file
       id:         UUID
       share_id:   nanoid (short, URL-friendly)
       status:     "uploading"
-      format:     original file format
+      mime_type:  original MIME type
       created_at: timestamp
   → Backend initiates S3 multipart upload, returns upload_id + presigned URLs
   → Frontend uploads chunks directly to MinIO/S3
@@ -234,17 +234,19 @@ Transcode workers can be pulled out into a separate job queue (e.g., RabbitMQ / 
 
 ## Failure Handling & Reliability
 
-- **Upload failure (incomplete multipart)**: If a frontend upload is abandoned or fails mid-way, incomplete S3 multipart uploads are cleaned up via a lifecycle policy or a periodic cleanup job. The DB record remains in "uploading" status and can be garbage-collected after a timeout.
-- **Transcoding failure**: If FFmpeg exits with a non-zero code, the DB status is set to "failed". The system can retry up to N times with exponential backoff before giving up. Users still have access to the raw file in the meantime.
+- **Upload failure (incomplete multipart)**: If a frontend upload is abandoned or fails mid-way, the DB record remains in "uploading" status and can be garbage-collected after a timeout. In production, incomplete S3 multipart uploads would be cleaned up via a bucket lifecycle policy or a periodic cleanup job.
+- **Transcoding failure**: If FFmpeg exits with a non-zero code or times out, the DB status is set to "failed". Users still have access to the raw file in the meantime. In production, the system would retry up to N times with exponential backoff before giving up.
 - **Partial HLS generation**: If transcoding fails after some segments are written, the incomplete HLS output is deleted from S3. The system falls back to serving the raw file rather than a broken playlist.
 - **Idempotent `/complete` endpoint**: The complete endpoint is idempotent — calling it multiple times for the same upload ID is safe. This handles network retries and frontend re-submissions without creating duplicate transcode jobs.
 - **S3 unavailability**: Upload and streaming failures due to S3 downtime return clear error responses. The system does not attempt to queue uploads in memory — the frontend can retry.
 
 ## Observability
 
-- **Structured logging**: All requests are logged with a request ID, video ID, and duration. Upload lifecycle events (initiated, chunk received, completed, transcode started/finished/failed) are logged as structured JSON for easy filtering.
+Currently implemented: structured JSON logging via `tracing-subscriber` with video ID context on key events (upload initiated, transcode started/finished/failed), and FFmpeg stderr captured on failure for debugging. In production, this would be extended with:
+
+- **Request ID middleware**: Attach a unique request ID to every log line for end-to-end tracing.
 - **Key metrics**: Upload duration, upload size distribution, transcode duration, transcode success/failure rate, time-to-stream (upload complete → first playback request).
-- **Error tracking**: Failed transcode jobs are logged with FFmpeg stderr output for debugging. Persistent failures (same video failing multiple retries) trigger alerts.
+- **Alerting**: Persistent failures (same video failing multiple retries) trigger alerts.
 
 ## Known Limitations / Future Work
 
