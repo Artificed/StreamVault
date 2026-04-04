@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, onDestroy } from 'svelte';
 	import { PUBLIC_API_URL } from '$env/static/public';
 	import type { VideoResponse } from '$lib/types/video';
 	import { Card, CardContent } from '$lib/components/ui/card';
@@ -13,6 +13,7 @@
 
 	let viewState: ViewState = $state({ phase: 'loading' });
 	let videoEl: HTMLVideoElement | undefined = $state();
+	let hlsInstance: import('hls.js').default | null = null;
 
 	async function loadVideo() {
 		try {
@@ -32,6 +33,10 @@
 		}
 	}
 
+	onDestroy(() => {
+		hlsInstance?.destroy();
+	});
+
 	onMount(async () => {
 		await loadVideo();
 
@@ -45,6 +50,7 @@
 
 		if (Hls.isSupported()) {
 			const hls = new Hls();
+			hlsInstance = hls;
 			hls.loadSource(video.streaming_url);
 			hls.attachMedia(videoEl);
 		} else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
