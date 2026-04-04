@@ -7,7 +7,7 @@ use axum::{
 use serde::Serialize;
 
 use crate::{
-    models::{error::AppError, video::VideoStatus},
+    models::error::AppError,
     services::video as video_service,
     AppState,
 };
@@ -33,17 +33,10 @@ pub async fn get_video(
     )
     .await?;
 
-    let status = match video.status {
-        VideoStatus::Uploading => "uploading",
-        VideoStatus::Processing => "processing",
-        VideoStatus::Ready => "ready",
-        VideoStatus::Failed => "failed",
-    };
-
     Ok(Json(VideoResponse {
         video_id: video.id,
         share_id: video.share_id,
-        status: status.to_string(),
+        status: video.status.to_string(),
         filename: video.filename,
         streaming_url,
     }))

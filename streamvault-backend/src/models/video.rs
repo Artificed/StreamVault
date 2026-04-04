@@ -1,3 +1,5 @@
+use std::fmt;
+
 use chrono::{DateTime, Utc};
 use sqlx::FromRow;
 
@@ -7,6 +9,18 @@ pub enum VideoStatus {
     Processing,
     Ready,
     Failed,
+}
+
+impl fmt::Display for VideoStatus {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let s = match self {
+            Self::Uploading => "uploading",
+            Self::Processing => "processing",
+            Self::Ready => "ready",
+            Self::Failed => "failed",
+        };
+        write!(f, "{s}")
+    }
 }
 
 impl TryFrom<String> for VideoStatus {

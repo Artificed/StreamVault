@@ -7,7 +7,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    models::{error::AppError, video::VideoStatus},
+    models::error::AppError,
     services::{transcode, video as video_service},
     AppState,
 };
@@ -111,19 +111,12 @@ pub async fn complete(
         tracing::info!(video_id = %video.id, "transcode task spawned");
     }
 
-    let status = match video.status {
-        VideoStatus::Uploading => "uploading",
-        VideoStatus::Processing => "processing",
-        VideoStatus::Ready => "ready",
-        VideoStatus::Failed => "failed",
-    };
-
     Ok((
         StatusCode::OK,
         Json(CompleteUploadResponse {
             video_id: video.id,
             share_id: video.share_id,
-            status: status.to_string(),
+            status: video.status.to_string(),
         }),
     ))
 }
