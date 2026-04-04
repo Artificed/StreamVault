@@ -1,11 +1,17 @@
 <script lang="ts">
 	import UploadForm from '$lib/components/UploadForm.svelte';
+	import VideoList from '$lib/components/VideoList.svelte';
+
+	let refreshKey = $state(0);
 </script>
 
 <svelte:head>
-	<title>StreamVault — Upload</title>
+	<title>StreamVault</title>
 </svelte:head>
 
-<main class="flex min-h-screen items-center justify-center bg-slate-50 p-4">
-	<UploadForm />
+<main class="bg-slate-50 min-h-screen p-8">
+	<div class="mx-auto max-w-2xl space-y-6">
+		<UploadForm onComplete={() => refreshKey++} />
+		<VideoList {refreshKey} />
+	</div>
 </main>

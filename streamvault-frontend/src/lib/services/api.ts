@@ -1,5 +1,16 @@
 import { PUBLIC_API_URL } from '$env/static/public';
-import type { CompleteUploadResponse, InitiateUploadResponse, PartEtag } from '$lib/types/video';
+import type {
+	CompleteUploadResponse,
+	InitiateUploadResponse,
+	PartEtag,
+	VideoListItem
+} from '$lib/types/video';
+
+export async function getVideos(): Promise<VideoListItem[]> {
+	const res = await fetch(`${PUBLIC_API_URL}/api/videos`);
+	if (!res.ok) throw new Error(`Failed to fetch videos: ${res.status}`);
+	return res.json() as Promise<VideoListItem[]>;
+}
 
 const CHUNK_SIZE = 5 * 1024 * 1024; // 5 MB — S3 minimum part size
 const MAX_RETRIES = 2;

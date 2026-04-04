@@ -23,3 +23,11 @@ export interface VideoResponse {
 	filename: string | null;
 	streaming_url: string | null;
 }
+
+export interface VideoListItem {
+	video_id: string;
+	share_id: string;
+	status: 'processing' | 'ready' | 'failed';
+	filename: string | null;
+	created_at: string;
+}

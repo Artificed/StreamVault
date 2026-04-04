@@ -7,6 +7,8 @@
 	import { Input } from '$lib/components/ui/input';
 	import { Label } from '$lib/components/ui/label';
 
+	let { onComplete = () => {} }: { onComplete?: () => void } = $props();
+
 	const MAX_SIZE = 1 * 1024 * 1024 * 1024; // 1 GB
 	const ALLOWED_TYPES = [
 		'video/mp4',
@@ -74,6 +76,7 @@
 			);
 			shareId = resultShareId;
 			phase = 'done';
+			onComplete();
 		} catch (err) {
 			if (controller.signal.aborted) {
 				phase = 'idle';
@@ -115,7 +118,7 @@
 	}
 </script>
 
-<Card class="w-full max-w-lg">
+<Card class="w-full">
 	<CardHeader>
 		<CardTitle>Upload Video</CardTitle>
 	</CardHeader>
@@ -172,3 +175,4 @@
 		{/if}
 	</CardContent>
 </Card>
+
