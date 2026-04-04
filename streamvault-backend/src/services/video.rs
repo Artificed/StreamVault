@@ -137,17 +137,37 @@ pub async fn get_hls_manifest(
 
     let content = s3.download_object_as_text(&hls_key).await?;
 
-    let mut rewritten = Vec::new();
-    for line in content.lines() {
-        if line.is_empty() || line.starts_with('#') {
-            rewritten.push(line.to_string());
-        } else {
-            // Segment filename — replace with a presigned URL.
-            let segment_key = format!("{hls_prefix}{line}");
-            let presigned = s3.presign_download(&segment_key).await?;
-            rewritten.push(presigned);
-        }
-    }
+    let lines: Vec<&str> = content.lines().collect();
+
+    // Collect indices and S3 keys for all segment lines (non-empty, non-directive).
+    let segment_jobs: Vec<(usize, String)> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| !line.is_empty() && !line.starts_with('#'))
+        .map(|(i, line)| (i, format!("{hls_prefix}{line}")))
+        .collect();
+
+    // Presign all segments concurrently.
+    let presigned: Vec<String> = futures::future::try_join_all(
+        segment_jobs.iter().map(|(_, key)| s3.presign_download(key)),
+    )
+    .await?;
+
+    // Reconstruct the manifest, substituting presigned URLs at segment positions.
+    let mut url_iter = presigned.into_iter();
+    let mut segment_indices = segment_jobs.iter().map(|(i, _)| *i).peekable();
+    let rewritten: Vec<String> = lines
+        .iter()
+        .enumerate()
+        .map(|(i, line)| {
+            if segment_indices.peek() == Some(&i) {
+                segment_indices.next();
+                url_iter.next().expect("presigned count matches segment count")
+            } else {
+                line.to_string()
+            }
+        })
+        .collect();
 
     Ok(rewritten.join("\n"))
 }
