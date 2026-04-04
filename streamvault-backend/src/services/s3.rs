@@ -191,7 +191,8 @@ impl S3Service {
         Ok(())
     }
 
-    // Downloads an S3 object to a local file path.
+    // Downloads an S3 object to a local file path, streaming directly to disk
+    // without buffering the full content in memory.
     pub async fn download_object(&self, key: &str, dest: &std::path::Path) -> Result<(), AppError> {
         let output = self
             .client
@@ -202,16 +203,14 @@ impl S3Service {
             .await
             .map_err(|e| AppError::S3(format!("{e:?}")))?;
 
-        let bytes = output
-            .body
-            .collect()
+        let mut file = tokio::fs::File::create(dest)
             .await
-            .map_err(|e| AppError::S3(format!("{e:?}")))?
-            .into_bytes();
+            .map_err(|e| AppError::S3(format!("failed to create file: {e}")))?;
 
-        tokio::fs::write(dest, bytes)
+        let mut reader = output.body.into_async_read();
+        tokio::io::copy(&mut reader, &mut file)
             .await
-            .map_err(|e| AppError::S3(format!("failed to write file: {e}")))?;
+            .map_err(|e| AppError::S3(format!("failed to stream file to disk: {e}")))?;
 
         Ok(())
     }
