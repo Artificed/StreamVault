@@ -52,7 +52,7 @@ export async function completeUpload(
 	return res.json() as Promise<CompleteUploadResponse>;
 }
 
-async function uploadPartWithRetry(
+export async function uploadPartWithRetry(
 	url: string,
 	chunk: Blob,
 	partNumber: number,
