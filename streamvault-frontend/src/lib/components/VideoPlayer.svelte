@@ -41,6 +41,12 @@
 		if (Hls.isSupported()) {
 			const hls = new Hls();
 			hlsInstance = hls;
+			hls.on(Hls.Events.ERROR, (_, data) => {
+				if (data.fatal) {
+					viewState = { phase: 'error', message: 'Playback failed. Please try refreshing.' };
+					hls.destroy();
+				}
+			});
 			hls.loadSource(streamingUrl);
 			hls.attachMedia(videoEl);
 		} else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
