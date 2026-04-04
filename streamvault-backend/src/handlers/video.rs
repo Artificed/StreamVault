@@ -13,12 +13,38 @@ use crate::{
 };
 
 #[derive(Serialize)]
+pub struct VideoListItem {
+    pub video_id: String,
+    pub share_id: String,
+    pub status: String,
+    pub filename: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Serialize)]
 pub struct VideoResponse {
     pub video_id: String,
     pub share_id: String,
     pub status: String,
     pub filename: Option<String>,
     pub streaming_url: Option<String>,
+}
+
+pub async fn list_videos(
+    State(state): State<AppState>,
+) -> Result<impl IntoResponse, AppError> {
+    let videos = video_service::list_videos(&state.db).await?;
+    let items: Vec<VideoListItem> = videos
+        .into_iter()
+        .map(|v| VideoListItem {
+            video_id: v.id,
+            share_id: v.share_id,
+            status: v.status.to_string(),
+            filename: v.filename,
+            created_at: v.created_at.to_rfc3339(),
+        })
+        .collect();
+    Ok(Json(items))
 }
 
 pub async fn get_video(

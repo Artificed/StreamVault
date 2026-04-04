@@ -3,7 +3,7 @@ use sqlx::MySqlPool;
 use crate::{
     models::{
         error::AppError,
-        video::{Video, VideoStatus},
+        video::{Video, VideoStatus, VideoSummary},
     },
     services::s3::S3Service,
 };
@@ -17,6 +17,19 @@ const ALLOWED_MIME_TYPES: &[&str] = &[
 ];
 
 const MAX_FILE_SIZE: i64 = 1_073_741_824; // 1 GiB
+
+pub async fn list_videos(db: &MySqlPool) -> Result<Vec<VideoSummary>, AppError> {
+    let videos = sqlx::query_as::<_, VideoSummary>(
+        "SELECT id, share_id, status, filename, created_at
+         FROM videos
+         WHERE status != 'uploading'
+         ORDER BY created_at DESC
+         LIMIT 50",
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(videos)
+}
 
 pub async fn initiate_upload(
     db: &MySqlPool,

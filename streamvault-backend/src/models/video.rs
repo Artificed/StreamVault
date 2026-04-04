@@ -37,6 +37,20 @@ impl TryFrom<String> for VideoStatus {
     }
 }
 
+/// Lightweight projection used for the video list endpoint.
+#[derive(Debug, Clone, FromRow)]
+pub struct VideoSummary {
+    pub id: String,
+    pub share_id: String,
+    #[sqlx(try_from = "String")]
+    pub status: VideoStatus,
+    pub filename: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+// Some fields (file_size, mime_type, created_at, updated_at) are fetched via SELECT *
+// for completeness but are not yet exposed in API responses.
+#[allow(dead_code)]
 #[derive(Debug, Clone, FromRow)]
 pub struct Video {
     pub id: String,
