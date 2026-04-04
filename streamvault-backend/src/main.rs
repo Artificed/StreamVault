@@ -7,6 +7,7 @@ use axum::{routing::{get, post}, Router};
 use config::AppConfig;
 use services::s3::S3Service;
 use sqlx::mysql::MySqlPoolOptions;
+use tower_http::cors::{Any, CorsLayer};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -41,11 +42,17 @@ async fn main() {
     let port = config.server_port;
     let state = AppState { db, s3, config };
 
+    let cors = CorsLayer::new()
+        .allow_origin(Any)
+        .allow_methods(Any)
+        .allow_headers(Any);
+
     let app = Router::new()
         .route("/health", get(|| async { "ok" }))
         .route("/api/uploads/initiate", post(handlers::upload::initiate))
         .route("/api/uploads/{id}/complete", post(handlers::upload::complete))
         .route("/api/videos/{share_id}", get(handlers::video::get_video))
+        .layer(cors)
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}"))

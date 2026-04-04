@@ -16,6 +16,10 @@ const DOWNLOAD_PRESIGN_EXPIRY: Duration = Duration::from_secs(21600); // 6 hours
 #[derive(Clone)]
 pub struct S3Service {
     client: Client,
+    // Separate client for presigning: presigning is local math (no network call), it just
+    // bakes the endpoint URL into the output URL string. Uses S3_PUBLIC_URL so presigned
+    // URLs contain a hostname the browser can reach, not the internal Docker hostname.
+    presign_client: Client,
     bucket: String,
 }
 
@@ -28,8 +32,17 @@ impl S3Service {
             None,
             "static",
         );
-        let s3_config = aws_sdk_s3::config::Builder::new()
+
+        let internal_config = aws_sdk_s3::config::Builder::new()
             .endpoint_url(&config.s3_endpoint)
+            .credentials_provider(creds.clone())
+            .region(Region::new(config.s3_region.clone()))
+            .force_path_style(true)
+            .behavior_version_latest()
+            .build();
+
+        let presign_config = aws_sdk_s3::config::Builder::new()
+            .endpoint_url(&config.s3_public_url)
             .credentials_provider(creds)
             .region(Region::new(config.s3_region.clone()))
             .force_path_style(true)
@@ -37,7 +50,8 @@ impl S3Service {
             .build();
 
         Self {
-            client: Client::from_conf(s3_config),
+            client: Client::from_conf(internal_config),
+            presign_client: Client::from_conf(presign_config),
             bucket: config.s3_bucket.clone(),
         }
     }
@@ -69,7 +83,7 @@ impl S3Service {
             .map_err(|e| AppError::S3(format!("{e:?}")))?;
 
         let presigned = self
-            .client
+            .presign_client
             .upload_part()
             .bucket(&self.bucket)
             .key(key)
@@ -122,7 +136,7 @@ impl S3Service {
             .map_err(|e| AppError::S3(format!("{e:?}")))?;
 
         let presigned = self
-            .client
+            .presign_client
             .get_object()
             .bucket(&self.bucket)
             .key(key)

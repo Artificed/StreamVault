@@ -5,6 +5,7 @@ pub struct AppConfig {
     pub database_url: String,
     pub server_port: u16,
     pub s3_endpoint: String,
+    pub s3_public_url: String,
     pub s3_bucket: String,
     pub s3_region: String,
     pub s3_access_key_id: String,
@@ -20,6 +21,7 @@ impl AppConfig {
                 .parse()
                 .expect("SERVER_PORT must be a valid port number"),
             s3_endpoint: required("S3_ENDPOINT"),
+            s3_public_url: env::var("S3_PUBLIC_URL").unwrap_or_else(|_| required("S3_ENDPOINT")),
             s3_bucket: required("S3_BUCKET_NAME"),
             s3_region: env::var("AWS_REGION").unwrap_or_else(|_| "us-east-1".to_string()),
             s3_access_key_id: required("AWS_ACCESS_KEY_ID"),
