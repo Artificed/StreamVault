@@ -48,9 +48,6 @@ pub struct VideoSummary {
     pub created_at: DateTime<Utc>,
 }
 
-// Some fields (file_size, mime_type, created_at, updated_at) are fetched via SELECT *
-// for completeness but are not yet exposed in API responses.
-#[allow(dead_code)]
 #[derive(Debug, Clone, FromRow)]
 pub struct Video {
     pub id: String,
@@ -58,11 +55,7 @@ pub struct Video {
     #[sqlx(try_from = "String")]
     pub status: VideoStatus,
     pub filename: Option<String>,
-    pub file_size: Option<i64>,
-    pub mime_type: Option<String>,
     pub s3_raw_key: Option<String>,
     pub s3_hls_key: Option<String>,
     pub upload_id: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
 }

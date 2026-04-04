@@ -85,7 +85,7 @@ pub async fn initiate_upload(
     )
     .await?;
 
-    let video = sqlx::query_as::<_, Video>("SELECT * FROM videos WHERE id = ?")
+    let video = sqlx::query_as::<_, Video>("SELECT id, share_id, status, filename, s3_raw_key, s3_hls_key, upload_id FROM videos WHERE id = ?")
         .bind(&video_id)
         .fetch_one(db)
         .await?;
@@ -99,7 +99,7 @@ pub async fn get_video_by_share_id(
     share_id: &str,
     api_base_url: &str,
 ) -> Result<(Video, Option<String>), AppError> {
-    let video = sqlx::query_as::<_, Video>("SELECT * FROM videos WHERE share_id = ?")
+    let video = sqlx::query_as::<_, Video>("SELECT id, share_id, status, filename, s3_raw_key, s3_hls_key, upload_id FROM videos WHERE share_id = ?")
         .bind(share_id)
         .fetch_optional(db)
         .await?
@@ -130,7 +130,7 @@ pub async fn get_hls_manifest(
     s3: &S3Service,
     share_id: &str,
 ) -> Result<String, AppError> {
-    let video = sqlx::query_as::<_, Video>("SELECT * FROM videos WHERE share_id = ?")
+    let video = sqlx::query_as::<_, Video>("SELECT id, share_id, status, filename, s3_raw_key, s3_hls_key, upload_id FROM videos WHERE share_id = ?")
         .bind(share_id)
         .fetch_optional(db)
         .await?
@@ -197,7 +197,7 @@ pub async fn complete_upload(
     upload_id: &str,
     parts: Vec<(i32, String)>,
 ) -> Result<(Video, bool), AppError> {
-    let video = sqlx::query_as::<_, Video>("SELECT * FROM videos WHERE id = ?")
+    let video = sqlx::query_as::<_, Video>("SELECT id, share_id, status, filename, s3_raw_key, s3_hls_key, upload_id FROM videos WHERE id = ?")
         .bind(video_id)
         .fetch_optional(db)
         .await?
@@ -230,7 +230,7 @@ pub async fn complete_upload(
         .execute(db)
         .await?;
 
-    let updated_video = sqlx::query_as::<_, Video>("SELECT * FROM videos WHERE id = ?")
+    let updated_video = sqlx::query_as::<_, Video>("SELECT id, share_id, status, filename, s3_raw_key, s3_hls_key, upload_id FROM videos WHERE id = ?")
         .bind(video_id)
         .fetch_one(db)
         .await?;
