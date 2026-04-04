@@ -44,7 +44,11 @@ pub async fn initiate_upload(
 
     let video_id = uuid::Uuid::new_v4().to_string();
     let share_id = nanoid::nanoid!(10);
-    let s3_raw_key = format!("videos/{video_id}/raw/{filename}");
+    let safe_name = std::path::Path::new(&filename)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "upload".to_string());
+    let s3_raw_key = format!("videos/{video_id}/raw/{safe_name}");
 
     sqlx::query(
         "INSERT INTO videos (id, share_id, status, filename, file_size, mime_type, s3_raw_key)
