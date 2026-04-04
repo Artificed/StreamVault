@@ -30,3 +30,31 @@ docker compose -f docker-compose.dev.yml up --build
 ```
 
 Frontend runs on [http://localhost:3000](http://localhost:3000) with hot reload. Backend uses `cargo-watch` for auto-recompile.
+
+## Testing
+
+### Backend unit tests
+
+No infrastructure required.
+
+```bash
+cd streamvault-backend
+cargo test
+```
+
+### Backend integration tests
+
+Requires MySQL and MinIO running:
+
+```bash
+docker compose -f docker-compose.dev.yml up -d mysql minio minio-init
+cd streamvault-backend
+cargo test --test api_tests
+```
+
+### Frontend unit tests
+
+```bash
+cd streamvault-frontend
+npm test
+```
