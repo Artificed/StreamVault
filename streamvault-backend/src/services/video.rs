@@ -31,15 +31,12 @@ pub async fn list_videos(db: &MySqlPool) -> Result<Vec<VideoSummary>, AppError> 
     Ok(videos)
 }
 
-pub async fn initiate_upload(
-    db: &MySqlPool,
-    s3: &S3Service,
-    filename: String,
+fn validate_upload_params(
     file_size: i64,
-    mime_type: String,
+    mime_type: &str,
     part_count: u32,
-) -> Result<(Video, String, Vec<String>), AppError> {
-    if !ALLOWED_MIME_TYPES.contains(&mime_type.as_str()) {
+) -> Result<(), AppError> {
+    if !ALLOWED_MIME_TYPES.contains(&mime_type) {
         return Err(AppError::InvalidInput(format!(
             "unsupported mime type: {mime_type}"
         )));
@@ -54,6 +51,53 @@ pub async fn initiate_upload(
             "part_count must be between 1 and 10000".to_string(),
         ));
     }
+    Ok(())
+}
+
+fn rewrite_manifest(content: &str, presigned_urls: Vec<String>) -> Result<String, AppError> {
+    let lines: Vec<&str> = content.lines().collect();
+
+    let segment_indices: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| !line.is_empty() && !line.starts_with('#'))
+        .map(|(i, _)| i)
+        .collect();
+
+    if segment_indices.len() != presigned_urls.len() {
+        return Err(AppError::Internal(
+            "presigned URL count mismatch".to_string(),
+        ));
+    }
+
+    let mut url_iter = presigned_urls.into_iter();
+    let mut idx_iter = segment_indices.iter().peekable();
+
+    let rewritten: Vec<String> = lines
+        .iter()
+        .enumerate()
+        .map(|(i, line)| {
+            if idx_iter.peek() == Some(&&i) {
+                idx_iter.next();
+                url_iter.next().unwrap()
+            } else {
+                line.to_string()
+            }
+        })
+        .collect();
+
+    Ok(rewritten.join("\n"))
+}
+
+pub async fn initiate_upload(
+    db: &MySqlPool,
+    s3: &S3Service,
+    filename: String,
+    file_size: i64,
+    mime_type: String,
+    part_count: u32,
+) -> Result<(Video, String, Vec<String>), AppError> {
+    validate_upload_params(file_size, &mime_type, part_count)?;
 
     let video_id = uuid::Uuid::new_v4().to_string();
     let share_id = nanoid::nanoid!(10);
@@ -79,11 +123,11 @@ pub async fn initiate_upload(
     .execute(db)
     .await?;
 
-    let presigned_urls: Vec<String> = futures::future::try_join_all(
-        (1..=part_count)
-            .map(|part_number| s3.presign_part_upload(&s3_raw_key, &upload_id, part_number as i32)),
-    )
-    .await?;
+    let presigned_urls: Vec<String> =
+        futures::future::try_join_all((1..=part_count).map(|part_number| {
+            s3.presign_part_upload(&s3_raw_key, &upload_id, part_number as i32)
+        }))
+        .await?;
 
     let video = sqlx::query_as::<_, Video>("SELECT id, share_id, status, filename, s3_raw_key, s3_hls_key, upload_id FROM videos WHERE id = ?")
         .bind(&video_id)
@@ -153,41 +197,18 @@ pub async fn get_hls_manifest(
 
     let content = s3.download_object_as_text(&hls_key).await?;
 
-    let lines: Vec<&str> = content.lines().collect();
-
-    // Collect indices and S3 keys for all segment lines (non-empty, non-directive).
-    let segment_jobs: Vec<(usize, String)> = lines
-        .iter()
-        .enumerate()
-        .filter(|(_, line)| !line.is_empty() && !line.starts_with('#'))
-        .map(|(i, line)| (i, format!("{hls_prefix}{line}")))
+    // Build S3 keys for each segment line, then presign them all concurrently.
+    let segment_keys: Vec<String> = content
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| format!("{hls_prefix}{line}"))
         .collect();
 
-    // Presign all segments concurrently.
-    let presigned: Vec<String> = futures::future::try_join_all(
-        segment_jobs.iter().map(|(_, key)| s3.presign_download(key)),
-    )
-    .await?;
+    let presigned: Vec<String> =
+        futures::future::try_join_all(segment_keys.iter().map(|key| s3.presign_download(key)))
+            .await?;
 
-    // Reconstruct the manifest, substituting presigned URLs at segment positions.
-    let mut url_iter = presigned.into_iter();
-    let mut segment_indices = segment_jobs.iter().map(|(i, _)| *i).peekable();
-    let rewritten: Vec<String> = lines
-        .iter()
-        .enumerate()
-        .map(|(i, line)| {
-            if segment_indices.peek() == Some(&i) {
-                segment_indices.next();
-                url_iter
-                    .next()
-                    .ok_or_else(|| AppError::Internal("presigned URL count mismatch".to_string()))
-            } else {
-                Ok(line.to_string())
-            }
-        })
-        .collect::<Result<Vec<String>, AppError>>()?;
-
-    Ok(rewritten.join("\n"))
+    rewrite_manifest(&content, presigned)
 }
 
 pub async fn complete_upload(
@@ -236,4 +257,92 @@ pub async fn complete_upload(
         .await?;
 
     Ok((updated_video, true))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn valid_params_pass() {
+        assert!(validate_upload_params(100_000_000, "video/mp4", 20).is_ok());
+    }
+
+    #[test]
+    fn all_allowed_mime_types_pass() {
+        for mime in [
+            "video/mp4",
+            "video/webm",
+            "video/quicktime",
+            "video/x-msvideo",
+            "video/x-matroska",
+        ] {
+            assert!(
+                validate_upload_params(1, mime, 1).is_ok(),
+                "{mime} should be allowed"
+            );
+        }
+    }
+
+    #[test]
+    fn disallowed_mime_type_is_rejected() {
+        assert!(validate_upload_params(1, "image/png", 1).is_err());
+        assert!(validate_upload_params(1, "application/pdf", 1).is_err());
+    }
+
+    #[test]
+    fn file_size_boundaries() {
+        assert!(validate_upload_params(0, "video/mp4", 1).is_err());
+        assert!(validate_upload_params(1, "video/mp4", 1).is_ok()); // minimum
+        assert!(validate_upload_params(1_073_741_824, "video/mp4", 1).is_ok()); // exactly 1 GiB
+        assert!(validate_upload_params(1_073_741_825, "video/mp4", 1).is_err());
+        // 1 byte over
+    }
+
+    #[test]
+    fn part_count_boundaries() {
+        assert!(validate_upload_params(1, "video/mp4", 0).is_err());
+        assert!(validate_upload_params(1, "video/mp4", 1).is_ok()); // minimum
+        assert!(validate_upload_params(1, "video/mp4", 10_000).is_ok()); // maximum
+        assert!(validate_upload_params(1, "video/mp4", 10_001).is_err()); // over
+    }
+
+    #[test]
+    fn standard_manifest_rewrites_segment_lines_only() {
+        let content = "#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:4.0,\nsegment000.ts\n#EXTINF:4.0,\nsegment001.ts\n#EXT-X-ENDLIST";
+        let urls = vec![
+            "https://s3/seg0?sig=abc".to_string(),
+            "https://s3/seg1?sig=def".to_string(),
+        ];
+        let result = rewrite_manifest(content, urls).unwrap();
+        assert!(result.contains("https://s3/seg0?sig=abc"));
+        assert!(result.contains("https://s3/seg1?sig=def"));
+        assert!(result.contains("#EXTM3U"));
+        assert!(result.contains("#EXTINF:4.0,"));
+        assert!(result.contains("#EXT-X-ENDLIST"));
+        assert!(!result.contains("segment000.ts"));
+        assert!(!result.contains("segment001.ts"));
+    }
+
+    #[test]
+    fn manifest_with_no_segments_returns_unchanged() {
+        let content = "#EXTM3U\n#EXT-X-ENDLIST";
+        let result = rewrite_manifest(content, vec![]).unwrap();
+        assert_eq!(result, content);
+    }
+
+    #[test]
+    fn manifest_blank_lines_are_preserved() {
+        let content = "#EXTM3U\n\nsegment000.ts\n\n#EXT-X-ENDLIST";
+        let urls = vec!["https://s3/seg0".to_string()];
+        let result = rewrite_manifest(content, urls).unwrap();
+        assert_eq!(result.lines().filter(|l| l.is_empty()).count(), 2);
+    }
+
+    #[test]
+    fn url_count_mismatch_returns_error() {
+        let content = "#EXTM3U\nsegment000.ts\nsegment001.ts";
+        let urls = vec!["https://s3/seg0".to_string()]; // only 1 URL for 2 segments
+        assert!(rewrite_manifest(content, urls).is_err());
+    }
 }
