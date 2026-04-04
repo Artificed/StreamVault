@@ -50,9 +50,11 @@ pub async fn initiate_upload(
         .unwrap_or_else(|| "upload".to_string());
     let s3_raw_key = format!("videos/{video_id}/raw/{safe_name}");
 
+    let upload_id = s3.create_multipart_upload(&s3_raw_key).await?;
+
     sqlx::query(
-        "INSERT INTO videos (id, share_id, status, filename, file_size, mime_type, s3_raw_key)
-         VALUES (?, ?, 'uploading', ?, ?, ?, ?)",
+        "INSERT INTO videos (id, share_id, status, filename, file_size, mime_type, s3_raw_key, upload_id)
+         VALUES (?, ?, 'uploading', ?, ?, ?, ?, ?)",
     )
     .bind(&video_id)
     .bind(&share_id)
@@ -60,16 +62,9 @@ pub async fn initiate_upload(
     .bind(file_size)
     .bind(&mime_type)
     .bind(&s3_raw_key)
+    .bind(&upload_id)
     .execute(db)
     .await?;
-
-    let upload_id = s3.create_multipart_upload(&s3_raw_key).await?;
-
-    sqlx::query("UPDATE videos SET upload_id = ? WHERE id = ?")
-        .bind(&upload_id)
-        .bind(&video_id)
-        .execute(db)
-        .await?;
 
     let presigned_urls: Vec<String> = futures::future::try_join_all(
         (1..=part_count)
