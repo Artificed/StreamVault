@@ -23,9 +23,6 @@ Open [http://localhost](http://localhost) in your browser.
 | Backend API   | http://localhost:8080        |
 | MinIO console | http://localhost:9001        |
 
-> **Note:** On first run, you need to create the `streamvault` bucket in MinIO.
-> Go to http://localhost:9001, log in with `minioadmin / minioadmin`, and create a bucket named `streamvault`.
-
 ## Development
 
 ```bash
