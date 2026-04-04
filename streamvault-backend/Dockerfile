@@ -1,13 +1,33 @@
-FROM rust:latest
+# Build stage
+FROM rust:bookworm AS builder
 
 RUN apt-get update && apt-get install -y \
     pkg-config \
     libssl-dev \
-    ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
-RUN cargo install cargo-watch
+WORKDIR /app
+COPY Cargo.toml Cargo.lock ./
+# Cache dependency build
+RUN mkdir src && echo "fn main() {}" > src/main.rs && cargo build --release && rm -rf src
+
+COPY src ./src
+COPY migrations ./migrations
+# Touch main.rs so cargo knows it changed
+RUN touch src/main.rs && cargo build --release
+
+# Runtime stage
+FROM debian:bookworm-slim
+
+RUN apt-get update && apt-get install -y \
+    ca-certificates \
+    ffmpeg \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /app/target/release/streamvault-backend /usr/local/bin/streamvault-backend
+COPY --from=builder /app/migrations /app/migrations
 
 WORKDIR /app
 
-CMD ["cargo", "watch", "-x", "run"]
+CMD ["streamvault-backend"]
