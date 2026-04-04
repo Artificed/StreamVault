@@ -44,6 +44,7 @@ services:
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
       S3_ENDPOINT: ${S3_ENDPOINT}
+      S3_PUBLIC_URL: ${S3_PUBLIC_URL}
       S3_BUCKET_NAME: ${S3_BUCKET_NAME}
       AWS_REGION: ${AWS_REGION}
       RUST_LOG: ${RUST_LOG}
@@ -67,7 +68,7 @@ services:
       - ./streamvault-frontend:/app
       - node_modules:/app/node_modules
     environment:
-      VITE_API_URL: ${VITE_API_URL}
+      PUBLIC_API_URL: ${PUBLIC_API_URL}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:5173"]
       interval: 10s
