@@ -20,7 +20,7 @@ services:
       - ./streamvault-frontend:/app
       - node_modules:/app/node_modules
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:5173"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:5173"]
 
 volumes:
   cargo_registry:
