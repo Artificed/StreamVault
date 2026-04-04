@@ -2,7 +2,7 @@
 	import VideoPlayer from '$lib/components/VideoPlayer.svelte';
 	import { page } from '$app/stores';
 
-	const shareId = $page.params.shareId!;
+	const shareId = $page.params.shareId;
 </script>
 
 <svelte:head>
