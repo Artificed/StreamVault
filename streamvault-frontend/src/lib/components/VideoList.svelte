@@ -34,9 +34,8 @@
 				if (!videos.some((v) => v.status === 'processing')) {
 					stopPolling();
 				}
-			} catch {
-			}
-		}, 5000);
+			} catch {}
+		}, 2000);
 	}
 
 	function stopPolling() {
@@ -86,13 +85,10 @@
 	<CardContent>
 		{#if state.phase === 'loading'}
 			<p class="text-muted-foreground text-sm">Loading...</p>
-
 		{:else if state.phase === 'error'}
 			<p class="text-destructive text-sm">Could not load videos.</p>
-
 		{:else if state.videos.length === 0}
 			<p class="text-muted-foreground text-sm">No videos yet.</p>
-
 		{:else}
 			<ul class="divide-y">
 				{#each state.videos as video (video.video_id)}
