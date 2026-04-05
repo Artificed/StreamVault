@@ -210,6 +210,7 @@ pub async fn abort_upload(
     db: &MySqlPool,
     s3: &S3Service,
     video_id: &str,
+    failed: bool,
 ) -> Result<(), AppError> {
     let video = sqlx::query_as::<_, Video>("SELECT id, share_id, status, filename, s3_raw_key, s3_hls_key, upload_id FROM videos WHERE id = ?")
         .bind(video_id)
@@ -225,7 +226,9 @@ pub async fn abort_upload(
         s3.abort_multipart_upload(key, upload_id).await?;
     }
 
-    sqlx::query("UPDATE videos SET status = 'cancelled', updated_at = NOW() WHERE id = ?")
+    let new_status = if failed { "failed" } else { "cancelled" };
+    sqlx::query("UPDATE videos SET status = ?, updated_at = NOW() WHERE id = ?")
+        .bind(new_status)
         .bind(video_id)
         .execute(db)
         .await?;

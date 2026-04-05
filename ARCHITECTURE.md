@@ -30,7 +30,7 @@ A minimal private video streaming service where users can anonymously upload vid
 | Frontend    | SvelteKit             | Preferred stack. Lightweight, simple routing.                                                                                     |
 | Database    | MySQL                 | Reliable, supports concurrent access from multiple backend instances for horizontal scaling. Aligns with existing infrastructure. |
 | Storage     | MinIO (S3-compatible) | S3 API for production portability (AWS S3 / Cloudflare R2). Runs locally via Docker for development.                              |
-| Transcoding | FFmpeg (subprocess)   | Industry standard. Called as a subprocess — simpler and more debuggable than Rust bindings.                                       |
+| Transcoding | FFmpeg (subprocess)   | Industry standard. Done in a subprocess, simpler and more debuggable than Rust bindings.                                          |
 | Playback    | hls.js                | Browser-side HLS player. Widely supported, handles adaptive bitrate.                                                              |
 
 ## Core Data Flow
@@ -53,10 +53,10 @@ User selects file
   → Backend initiates S3 multipart upload, returns upload_id + presigned URLs
   → Frontend uploads chunks directly to MinIO/S3
       - 5 MB chunk size (S3 minimum part size)
-      - 3 concurrent upload workers
+      - 5 concurrent upload workers
       - Each part retried up to 2 times on failure
-      - If retries are exhausted or the user cancels, frontend calls DELETE /api/uploads/{id}
-        to abort the S3 multipart upload and mark the video as failed
+      - If the user cancels, frontend calls DELETE /api/uploads/{id} → status set to "cancelled"
+      - If retries are exhausted, frontend calls DELETE /api/uploads/{id}?reason=failed → status set to "failed"
   → Frontend notifies backend on completion
   → Backend completes S3 multipart upload
   → Backend updates DB: status → "processing"
@@ -165,7 +165,7 @@ videos/
 | GET    | /health                              | Health check (returns "ok")                                |
 | POST   | /api/uploads/initiate                | Create DB record, start S3 multipart                       |
 | POST   | /api/uploads/{id}/complete           | Finalize upload, trigger transcode                         |
-| DELETE | /api/uploads/{id}                    | Abort in-progress multipart upload, mark video as failed   |
+| DELETE | /api/uploads/{id}                    | Abort in-progress multipart upload; sets status to "cancelled" (default) or "failed" (?reason=failed) |
 | GET    | /api/videos                          | List recent uploads (newest 50, excl. in-progress uploads) |
 | GET    | /api/videos/{share_id}               | Get video metadata + presigned streaming URLs              |
 | GET    | /api/videos/{share_id}/manifest      | HLS manifest proxy — rewrites segment URLs with presigned S3 URLs |
@@ -233,7 +233,7 @@ The architecture is designed so each layer can scale independently. The diagram 
 
 ## Failure Handling & Reliability
 
-- **Upload cancelled**: If a chunk exhausts retries or the user cancels, the frontend calls `DELETE /api/uploads/{id}` which aborts the S3 multipart upload and sets the video status to `cancelled`. This is distinct from `failed` (which means the file uploaded successfully but transcoding errored). As a safety net for cases where the browser crashes before the abort call is made (e.g. tab closed mid-upload), a bucket lifecycle policy or periodic cleanup job should be configured in production to purge stale incomplete multipart uploads.
+- **Upload cancelled**: If the user explicitly cancels, the frontend calls `DELETE /api/uploads/{id}` which aborts the S3 multipart upload and sets the video status to `cancelled`. If chunk retries are exhausted (a network/system failure, not user intent), the frontend calls `DELETE /api/uploads/{id}?reason=failed` and the status is set to `failed` instead — keeping the two failure modes semantically distinct. As a safety net for cases where the browser crashes before the abort call is made (e.g. tab closed mid-upload), a bucket lifecycle policy or periodic cleanup job should be configured in production to purge stale incomplete multipart uploads.
 - **Transcoding failure**: If FFmpeg exits with a non-zero code or times out, the DB status is set to "failed". Users still have access to the raw file in the meantime. In production, the system would retry up to N times with exponential backoff before giving up.
 - **Partial HLS generation**: If transcoding fails after some segments are written, the incomplete HLS output is deleted from S3. The system falls back to serving the raw file rather than a broken playlist.
 - **Idempotent `/complete` endpoint**: The complete endpoint is idempotent — calling it multiple times for the same upload ID is safe. This handles network retries and frontend re-submissions without creating duplicate transcode jobs.
@@ -255,3 +255,4 @@ Currently implemented: structured JSON logging via `tracing-subscriber` with vid
 - **Transcode queue is in-process**: For production, transcoding should be moved to a separate worker pool with a proper job queue.
 - **No video thumbnails**: Could generate poster frames via FFmpeg during transcoding.
 - **No rate limiting or abuse prevention**: Anonymous uploads without limits could be abused.
+

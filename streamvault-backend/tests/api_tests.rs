@@ -424,7 +424,7 @@ async fn complete_upload_is_idempotent() {
 }
 
 #[tokio::test]
-async fn abort_upload_returns_204_and_sets_status_failed() {
+async fn abort_upload_returns_204_and_sets_status_cancelled() {
     let (app, db, s3) = build_test_app().await;
 
     let init_json = response_json(
@@ -479,6 +479,66 @@ async fn abort_upload_returns_204_and_sets_status_failed() {
     assert_eq!(get_res.status(), StatusCode::OK);
     let get_json = response_json(get_res.into_body()).await;
     assert_eq!(get_json["status"], "cancelled");
+
+    cleanup(&db, &s3, &video_id).await;
+}
+
+#[tokio::test]
+async fn abort_upload_with_reason_failed_sets_status_failed() {
+    let (app, db, s3) = build_test_app().await;
+
+    let init_json = response_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/uploads/initiate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "filename": "test.mp4",
+                            "file_size": 5_000_000,
+                            "mime_type": "video/mp4",
+                            "part_count": 1
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+            .into_body(),
+    )
+    .await;
+
+    let video_id = init_json["video_id"].as_str().unwrap().to_string();
+    let share_id = init_json["share_id"].as_str().unwrap().to_string();
+
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!("/api/uploads/{video_id}?reason=failed"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+
+    let get_res = app
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/videos/{share_id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(get_res.status(), StatusCode::OK);
+    let get_json = response_json(get_res.into_body()).await;
+    assert_eq!(get_json["status"], "failed");
 
     cleanup(&db, &s3, &video_id).await;
 }

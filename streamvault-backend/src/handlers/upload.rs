@@ -1,9 +1,13 @@
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::IntoResponse,
     Json,
 };
+#[derive(serde::Deserialize, Default)]
+pub struct AbortQuery {
+    pub reason: Option<String>,
+}
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -77,9 +81,11 @@ pub async fn initiate(
 pub async fn abort(
     State(state): State<AppState>,
     Path(video_id): Path<String>,
+    Query(query): Query<AbortQuery>,
 ) -> Result<impl IntoResponse, AppError> {
-    video_service::abort_upload(&state.db, &state.s3, &video_id).await?;
-    tracing::info!(video_id = %video_id, "upload aborted");
+    let failed = query.reason.as_deref() == Some("failed");
+    video_service::abort_upload(&state.db, &state.s3, &video_id, failed).await?;
+    tracing::info!(video_id = %video_id, failed, "upload aborted");
     Ok(StatusCode::NO_CONTENT)
 }
 
