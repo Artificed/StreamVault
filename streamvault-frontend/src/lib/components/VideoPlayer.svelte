@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, onDestroy } from 'svelte';
+	import { onMount, onDestroy, tick } from 'svelte';
 	import { PUBLIC_API_URL } from '$env/static/public';
 	import type { VideoResponse } from '$lib/types/video';
 	import { Card, CardContent, CardHeader, CardTitle } from '$lib/components/ui/card';
@@ -68,6 +68,7 @@
 				viewState = { phase: 'loaded', video };
 
 				if (video.status === 'ready' && video.streaming_url) {
+					await tick(); // wait for Svelte to render the <video> element before attaching hls.js
 					await initHls(video.streaming_url);
 				}
 			} catch {
