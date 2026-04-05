@@ -2,7 +2,7 @@
 
 A minimal private video streaming service. Upload a video, get a shareable link, stream it in the browser.
 
-See [ARCHITECTURE.md](./ARCHITECTURE.md) for design decisions and system overview.
+See [ARCHITECTURE.md](./docs/ARCHITECTURE.md) for design decisions and system overview.
 
 ## Prerequisites
 
@@ -19,9 +19,9 @@ Open [http://localhost](http://localhost) in your browser.
 
 | Service       | URL                          |
 |---------------|------------------------------|
-| Frontend      | http://localhost             |
-| Backend API   | http://localhost:8080        |
-| MinIO console | http://localhost:9001        |
+| Frontend      | <http://localhost>             |
+| Backend API   | <http://localhost:8080>        |
+| MinIO console | <http://localhost:9001>        |
 
 ## Development
 

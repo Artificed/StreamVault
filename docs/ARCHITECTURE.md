@@ -252,6 +252,6 @@ Currently implemented: structured JSON logging via `tracing-subscriber` with vid
 - **No authentication**: Any user with the share link can view the video. Adding auth (JWT, session-based) is a next step.
 - **Single quality level**: Currently transcodes to one HLS quality. Adaptive bitrate (multiple renditions) would improve playback on varying network speeds.
 - **No upload resume in UI**: S3 multipart supports resumable uploads, but the frontend doesn't persist upload state across page reloads yet.
-- **Transcode queue is in-process**: For production, transcoding should be moved to a separate worker pool with a proper job queue.
+- **Transcode queue is in-process**: For production, transcoding should be moved to a separate worker pool with a proper job queue. If the server restarts while a video is transcoding, the task is lost and the video stays stuck in `"processing"` permanently with no automatic recovery.
 - **No video thumbnails**: Could generate poster frames via FFmpeg during transcoding.
 - **No rate limiting or abuse prevention**: Anonymous uploads without limits could be abused.
