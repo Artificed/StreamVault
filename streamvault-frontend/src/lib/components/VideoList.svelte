@@ -75,7 +75,8 @@
 	const statusStyles: Record<VideoListItem['status'], string> = {
 		processing: 'text-yellow-600',
 		ready: 'text-green-600',
-		failed: 'text-destructive'
+		failed: 'text-destructive',
+		cancelled: 'text-muted-foreground'
 	};
 </script>
 

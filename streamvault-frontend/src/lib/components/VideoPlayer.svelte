@@ -129,6 +129,9 @@
 		{:else if viewState.video.status === 'failed'}
 			<p class="text-destructive text-sm">Transcoding failed for this video.</p>
 
+		{:else if viewState.video.status === 'cancelled'}
+			<p class="text-muted-foreground text-sm">This upload was cancelled.</p>
+
 		{:else if viewState.video.status === 'processing' || viewState.video.status === 'ready'}
 			{#if viewState.video.status === 'processing'}
 				<p class="text-muted-foreground text-sm">Video is still being processed. Playing raw file in the meantime.</p>

@@ -19,7 +19,7 @@ export interface CompleteUploadResponse {
 export interface VideoResponse {
 	video_id: string;
 	share_id: string;
-	status: 'uploading' | 'processing' | 'ready' | 'failed';
+	status: 'uploading' | 'processing' | 'ready' | 'failed' | 'cancelled';
 	filename: string | null;
 	streaming_url: string | null;
 }
@@ -27,7 +27,7 @@ export interface VideoResponse {
 export interface VideoListItem {
 	video_id: string;
 	share_id: string;
-	status: 'processing' | 'ready' | 'failed';
+	status: 'processing' | 'ready' | 'failed' | 'cancelled';
 	filename: string | null;
 	created_at: string;
 }
