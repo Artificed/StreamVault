@@ -9,6 +9,7 @@ pub enum VideoStatus {
     Processing,
     Ready,
     Failed,
+    Cancelled,
 }
 
 impl fmt::Display for VideoStatus {
@@ -18,6 +19,7 @@ impl fmt::Display for VideoStatus {
             Self::Processing => "processing",
             Self::Ready => "ready",
             Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
         };
         write!(f, "{s}")
     }
@@ -32,6 +34,7 @@ impl TryFrom<String> for VideoStatus {
             "processing" => Ok(Self::Processing),
             "ready" => Ok(Self::Ready),
             "failed" => Ok(Self::Failed),
+            "cancelled" => Ok(Self::Cancelled),
             other => Err(format!("unknown video status: {other}")),
         }
     }
@@ -47,6 +50,7 @@ mod tests {
         assert_eq!(VideoStatus::Processing.to_string(), "processing");
         assert_eq!(VideoStatus::Ready.to_string(), "ready");
         assert_eq!(VideoStatus::Failed.to_string(), "failed");
+        assert_eq!(VideoStatus::Cancelled.to_string(), "cancelled");
     }
 
     #[test]
@@ -56,6 +60,7 @@ mod tests {
             VideoStatus::Processing,
             VideoStatus::Ready,
             VideoStatus::Failed,
+            VideoStatus::Cancelled,
         ] {
             let s = status.to_string();
             let parsed = VideoStatus::try_from(s).expect("round-trip should succeed");

@@ -488,7 +488,7 @@ async fn abort_upload_returns_204_and_sets_status_failed() {
         .unwrap();
     assert_eq!(get_res.status(), StatusCode::OK);
     let get_json = response_json(get_res.into_body()).await;
-    assert_eq!(get_json["status"], "failed");
+    assert_eq!(get_json["status"], "cancelled");
 
     cleanup(&db, &s3, &video_id).await;
 }

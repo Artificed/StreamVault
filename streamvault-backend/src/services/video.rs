@@ -231,7 +231,7 @@ pub async fn abort_upload(
         s3.abort_multipart_upload(key, upload_id).await?;
     }
 
-    sqlx::query("UPDATE videos SET status = 'failed', updated_at = NOW() WHERE id = ?")
+    sqlx::query("UPDATE videos SET status = 'cancelled', updated_at = NOW() WHERE id = ?")
         .bind(video_id)
         .execute(db)
         .await?;
@@ -255,7 +255,7 @@ pub async fn complete_upload(
 
     match video.status {
         VideoStatus::Processing | VideoStatus::Ready => return Ok((video, false)),
-        VideoStatus::Failed => {
+        VideoStatus::Failed | VideoStatus::Cancelled => {
             return Err(AppError::InvalidInput(
                 "upload previously failed".to_string(),
             ))
