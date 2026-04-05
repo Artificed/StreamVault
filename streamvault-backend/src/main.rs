@@ -6,12 +6,12 @@ use tower_http::trace::TraceLayer;
 
 #[tokio::main]
 async fn main() {
+    dotenvy::dotenv().ok();
+
     tracing_subscriber::fmt()
         .json()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .init();
-
-    dotenvy::dotenv().ok();
     let config = AppConfig::from_env();
 
     let db = MySqlPoolOptions::new()
