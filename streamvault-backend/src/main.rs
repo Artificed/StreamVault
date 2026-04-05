@@ -1,7 +1,7 @@
 use axum::http::{header, HeaderValue, Method};
 use sqlx::mysql::MySqlPoolOptions;
 use streamvault_backend::{build_router, config::AppConfig, services::s3::S3Service, AppState};
-use tower_http::cors::CorsLayer;
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::TraceLayer;
 
 #[tokio::main]
@@ -30,14 +30,15 @@ async fn main() {
     let port = config.server_port;
     let state = AppState { db, s3, config };
 
-    let cors_origin: HeaderValue = state
+    let cors_origins: Vec<HeaderValue> = state
         .config
         .cors_origin
-        .parse()
-        .expect("CORS_ORIGIN must be a valid origin");
+        .split(',')
+        .map(|o| o.trim().parse().expect("CORS_ORIGIN contains an invalid origin"))
+        .collect();
 
     let cors = CorsLayer::new()
-        .allow_origin(cors_origin)
+        .allow_origin(AllowOrigin::list(cors_origins))
         .allow_methods([Method::GET, Method::POST])
         .allow_headers([header::CONTENT_TYPE]);
 
