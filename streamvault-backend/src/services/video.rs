@@ -86,7 +86,7 @@ fn rewrite_manifest(content: &str, presigned_urls: Vec<String>) -> Result<String
         })
         .collect();
 
-    Ok(rewritten.join("\n"))
+    Ok(rewritten.join("\n") + "\n")
 }
 
 pub async fn initiate_upload(
@@ -341,7 +341,7 @@ mod tests {
     fn manifest_with_no_segments_returns_unchanged() {
         let content = "#EXTM3U\n#EXT-X-ENDLIST";
         let result = rewrite_manifest(content, vec![]).unwrap();
-        assert_eq!(result, content);
+        assert_eq!(result, format!("{content}\n"));
     }
 
     #[test]
@@ -349,7 +349,8 @@ mod tests {
         let content = "#EXTM3U\n\nsegment000.ts\n\n#EXT-X-ENDLIST";
         let urls = vec!["https://s3/seg0".to_string()];
         let result = rewrite_manifest(content, urls).unwrap();
-        assert_eq!(result.lines().filter(|l| l.is_empty()).count(), 2);
+        // trailing \n produces one extra empty string from lines(), filter it out
+        assert_eq!(result.trim_end_matches('\n').lines().filter(|l| l.is_empty()).count(), 2);
     }
 
     #[test]
