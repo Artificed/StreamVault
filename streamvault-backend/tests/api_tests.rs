@@ -27,7 +27,7 @@ fn test_config() -> AppConfig {
     }
 }
 
-async fn build_test_app() -> (axum::Router, sqlx::MySqlPool) {
+async fn build_test_app() -> (axum::Router, sqlx::MySqlPool, S3Service) {
     let config = test_config();
 
     let db = MySqlPoolOptions::new()
@@ -44,11 +44,11 @@ async fn build_test_app() -> (axum::Router, sqlx::MySqlPool) {
     let s3 = S3Service::new(&config);
     let state = AppState {
         db: db.clone(),
-        s3,
+        s3: s3.clone(),
         config,
     };
     let router = build_router(state);
-    (router, db)
+    (router, db, s3)
 }
 
 async fn response_json(body: axum::body::Body) -> Value {
@@ -56,7 +56,8 @@ async fn response_json(body: axum::body::Body) -> Value {
     serde_json::from_slice(&bytes).unwrap()
 }
 
-async fn cleanup(db: &sqlx::MySqlPool, video_id: &str) {
+async fn cleanup(db: &sqlx::MySqlPool, s3: &streamvault_backend::services::s3::S3Service, video_id: &str) {
+    s3.delete_objects_with_prefix(&format!("videos/{video_id}/")).await.ok();
     sqlx::query("DELETE FROM videos WHERE id = ?")
         .bind(video_id)
         .execute(db)
@@ -66,7 +67,7 @@ async fn cleanup(db: &sqlx::MySqlPool, video_id: &str) {
 
 #[tokio::test]
 async fn health_check_returns_ok() {
-    let (app, _db) = build_test_app().await;
+    let (app, _db, _s3) = build_test_app().await;
     let res = app
         .oneshot(
             Request::builder()
@@ -81,7 +82,7 @@ async fn health_check_returns_ok() {
 
 #[tokio::test]
 async fn initiate_upload_happy_path() {
-    let (app, db) = build_test_app().await;
+    let (app, db, s3) = build_test_app().await;
     let body = json!({
         "filename": "test.mp4",
         "file_size": 10_000_000,
@@ -110,12 +111,12 @@ async fn initiate_upload_happy_path() {
     assert!(!json["upload_id"].as_str().unwrap().is_empty());
     assert_eq!(json["presigned_urls"].as_array().unwrap().len(), 2);
 
-    cleanup(&db, &video_id).await;
+    cleanup(&db, &s3, &video_id).await;
 }
 
 #[tokio::test]
 async fn initiate_upload_rejects_invalid_mime_type() {
-    let (app, _db) = build_test_app().await;
+    let (app, _db, _s3) = build_test_app().await;
     let body = json!({
         "filename": "photo.png",
         "file_size": 1_000,
@@ -140,7 +141,7 @@ async fn initiate_upload_rejects_invalid_mime_type() {
 
 #[tokio::test]
 async fn initiate_upload_rejects_oversized_file() {
-    let (app, _db) = build_test_app().await;
+    let (app, _db, _s3) = build_test_app().await;
     let body = json!({
         "filename": "huge.mp4",
         "file_size": 2_000_000_000i64,
@@ -165,7 +166,7 @@ async fn initiate_upload_rejects_oversized_file() {
 
 #[tokio::test]
 async fn initiate_upload_rejects_zero_part_count() {
-    let (app, _db) = build_test_app().await;
+    let (app, _db, _s3) = build_test_app().await;
     let body = json!({
         "filename": "test.mp4",
         "file_size": 1_000,
@@ -190,7 +191,7 @@ async fn initiate_upload_rejects_zero_part_count() {
 
 #[tokio::test]
 async fn list_videos_excludes_uploading_status() {
-    let (app, db) = build_test_app().await;
+    let (app, db, s3) = build_test_app().await;
 
     // Initiate upload
     let body = json!({
@@ -235,12 +236,12 @@ async fn list_videos_excludes_uploading_status() {
         .collect();
     assert!(!ids.contains(&share_id.as_str()));
 
-    cleanup(&db, &video_id).await;
+    cleanup(&db, &s3, &video_id).await;
 }
 
 #[tokio::test]
 async fn get_video_returns_404_for_unknown_share_id() {
-    let (app, _db) = build_test_app().await;
+    let (app, _db, _s3) = build_test_app().await;
     let res = app
         .oneshot(
             Request::builder()
@@ -255,7 +256,7 @@ async fn get_video_returns_404_for_unknown_share_id() {
 
 #[tokio::test]
 async fn complete_upload_transitions_status_to_processing() {
-    let (app, db) = build_test_app().await;
+    let (app, db, s3) = build_test_app().await;
 
     // Initiate a single-part upload
     let init_body = json!({
@@ -343,12 +344,12 @@ async fn complete_upload_transitions_status_to_processing() {
     assert_eq!(get_json["status"], "processing");
     assert!(get_json["streaming_url"].as_str().is_some());
 
-    cleanup(&db, &video_id).await;
+    cleanup(&db, &s3, &video_id).await;
 }
 
 #[tokio::test]
 async fn complete_upload_is_idempotent() {
-    let (app, db) = build_test_app().await;
+    let (app, db, s3) = build_test_app().await;
 
     // Initiate + upload + complete (same as above, condensed)
     let init_json = response_json(
@@ -428,12 +429,12 @@ async fn complete_upload_is_idempotent() {
         .unwrap();
     assert_eq!(res2.status(), StatusCode::OK);
 
-    cleanup(&db, &video_id).await;
+    cleanup(&db, &s3, &video_id).await;
 }
 
 #[tokio::test]
 async fn manifest_returns_400_when_video_not_ready() {
-    let (app, db) = build_test_app().await;
+    let (app, db, s3) = build_test_app().await;
 
     // Create a video in uploading status
     let init_json = response_json(
@@ -481,5 +482,5 @@ async fn manifest_returns_400_when_video_not_ready() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::BAD_REQUEST);
 
-    cleanup(&db, &video_id).await;
+    cleanup(&db, &s3, &video_id).await;
 }
