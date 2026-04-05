@@ -433,6 +433,144 @@ async fn complete_upload_is_idempotent() {
 }
 
 #[tokio::test]
+async fn abort_upload_returns_204_and_sets_status_failed() {
+    let (app, db, s3) = build_test_app().await;
+
+    let init_json = response_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/uploads/initiate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "filename": "test.mp4",
+                            "file_size": 5_000_000,
+                            "mime_type": "video/mp4",
+                            "part_count": 1
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+            .into_body(),
+    )
+    .await;
+
+    let video_id = init_json["video_id"].as_str().unwrap().to_string();
+    let share_id = init_json["share_id"].as_str().unwrap().to_string();
+
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!("/api/uploads/{video_id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+
+    // Status should now be failed
+    let get_res = app
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/videos/{share_id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(get_res.status(), StatusCode::OK);
+    let get_json = response_json(get_res.into_body()).await;
+    assert_eq!(get_json["status"], "failed");
+
+    cleanup(&db, &s3, &video_id).await;
+}
+
+#[tokio::test]
+async fn abort_upload_returns_404_for_unknown_id() {
+    let (app, _db, _s3) = build_test_app().await;
+
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri("/api/uploads/nonexistent-id")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn abort_upload_is_noop_when_already_processing() {
+    let (app, db, s3) = build_test_app().await;
+
+    let init_json = response_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/uploads/initiate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "filename": "test.mp4",
+                            "file_size": 5_000_000,
+                            "mime_type": "video/mp4",
+                            "part_count": 1
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+            .into_body(),
+    )
+    .await;
+
+    let video_id = init_json["video_id"].as_str().unwrap().to_string();
+
+    // Manually advance to processing
+    sqlx::query("UPDATE videos SET status = 'processing' WHERE id = ?")
+        .bind(&video_id)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    // Abort should be a no-op — returns 204, status stays processing
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!("/api/uploads/{video_id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+
+    let row: (String,) = sqlx::query_as("SELECT status FROM videos WHERE id = ?")
+        .bind(&video_id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(row.0, "processing");
+
+    cleanup(&db, &s3, &video_id).await;
+}
+
+#[tokio::test]
 async fn manifest_returns_400_when_video_not_ready() {
     let (app, db, s3) = build_test_app().await;
 
