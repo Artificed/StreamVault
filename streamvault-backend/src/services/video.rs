@@ -218,6 +218,7 @@ pub async fn complete_upload(
     upload_id: &str,
     parts: Vec<(i32, String)>,
 ) -> Result<(Video, bool), AppError> {
+    // Fetch to validate the request (upload_id, s3_raw_key) and handle terminal states.
     let video = sqlx::query_as::<_, Video>("SELECT id, share_id, status, filename, s3_raw_key, s3_hls_key, upload_id FROM videos WHERE id = ?")
         .bind(video_id)
         .fetch_optional(db)
@@ -243,12 +244,24 @@ pub async fn complete_upload(
         .as_deref()
         .ok_or_else(|| AppError::Internal("missing s3_raw_key on video record".to_string()))?;
 
-    s3.complete_multipart_upload(s3_raw_key, upload_id, parts)
-        .await?;
+    // Atomically claim the transition. Only the first caller to win this UPDATE proceeds;
+    // a concurrent /complete call will see rows_affected = 0 and return early.
+    let result =
+        sqlx::query("UPDATE videos SET status = 'processing', updated_at = NOW() WHERE id = ? AND status = 'uploading'")
+            .bind(video_id)
+            .execute(db)
+            .await?;
 
-    sqlx::query("UPDATE videos SET status = 'processing', updated_at = NOW() WHERE id = ?")
-        .bind(video_id)
-        .execute(db)
+    if result.rows_affected() == 0 {
+        // Another request already transitioned this video; re-fetch the current state.
+        let current = sqlx::query_as::<_, Video>("SELECT id, share_id, status, filename, s3_raw_key, s3_hls_key, upload_id FROM videos WHERE id = ?")
+            .bind(video_id)
+            .fetch_one(db)
+            .await?;
+        return Ok((current, false));
+    }
+
+    s3.complete_multipart_upload(s3_raw_key, upload_id, parts)
         .await?;
 
     let updated_video = sqlx::query_as::<_, Video>("SELECT id, share_id, status, filename, s3_raw_key, s3_hls_key, upload_id FROM videos WHERE id = ?")
