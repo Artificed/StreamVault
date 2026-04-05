@@ -81,6 +81,7 @@
 			if (controller.signal.aborted) {
 				phase = 'idle';
 				toast.info('Upload cancelled.');
+				onComplete();
 			} else {
 				errorMessage = err instanceof Error ? err.message : 'Upload failed.';
 				phase = 'error';
@@ -119,14 +120,14 @@
 </script>
 
 <Card class="w-full">
-	<CardHeader>
+	<CardHeader class="mb-4">
 		<CardTitle>Upload Video</CardTitle>
 	</CardHeader>
 	<CardContent>
 		{#if phase === 'idle' || phase === 'error'}
 			<div class="space-y-4">
 				{#if phase === 'error'}
-					<p class="text-destructive text-sm">{errorMessage}</p>
+					<p class="text-sm text-destructive">{errorMessage}</p>
 				{/if}
 
 				<div class="space-y-2">
@@ -141,21 +142,19 @@
 				</div>
 
 				{#if selectedFile}
-					<p class="text-muted-foreground text-sm">
+					<p class="text-sm text-muted-foreground">
 						{selectedFile.name} — {(selectedFile.size / 1024 / 1024).toFixed(1)} MB
 					</p>
 				{/if}
 
 				<Button onclick={handleUpload} disabled={!selectedFile} class="w-full">Upload</Button>
 			</div>
-
 		{:else if phase === 'uploading'}
 			<div class="space-y-4">
-				<p class="text-muted-foreground text-sm">Uploading… {uploadProgress}%</p>
+				<p class="text-sm text-muted-foreground">Uploading… {uploadProgress}%</p>
 				<Progress value={uploadProgress} class="h-2" />
 				<Button variant="outline" onclick={handleCancel} class="w-full">Cancel</Button>
 			</div>
-
 		{:else if phase === 'done'}
 			<div class="space-y-4">
 				<p class="text-sm font-medium text-green-600">Upload complete!</p>
@@ -175,4 +174,3 @@
 		{/if}
 	</CardContent>
 </Card>
-
