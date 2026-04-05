@@ -189,11 +189,11 @@ While a database is not strictly required for a minimal implementation, MySQL wa
 
 ### Horizontal Scaling Strategy
 
-The architecture separates concerns so each layer scales independently:
+The architecture is designed so each layer can scale independently. The diagram below shows the target production topology:
 
 ```
                   ┌────────────┐
-                  │ Cloudflare │       ← cache HLS segments
+                  │ Cloudflare │       ← would cache HLS segments at the edge
                   └─────┬──────┘
                         │
               ┌─────────┴─────────┐
@@ -211,23 +211,19 @@ The architecture separates concerns so each layer scales independently:
             ┌───────────┴────────────┐
             │ AWS S3 / Cloudflare R2 │ ← object storage scales independently
             └────────────────────────┘
-
-  Transcode workers can be pulled out into a separate
-  job queue (e.g., RabbitMQ / Redis queue) so they
-  scale independently of API servers.
 ```
 
-Transcode workers can be pulled out into a separate job queue (e.g., RabbitMQ / Redis queue) so they scale independently of API servers.
+**Current implementation**: transcoding runs as a `tokio::spawn` task inside the API process. This means running multiple API instances today would risk duplicate transcode jobs for the same video. The next step before horizontal scaling is viable is moving transcoding to a dedicated job queue (e.g., Redis/RabbitMQ), so workers are separate from API servers and only one worker claims each job.
 
 - **API servers**: Stateless — just add more behind a load balancer
-- **Storage**: S3/R2 scales infinitely; Cloudflare CDN caches HLS segments at the edge for read-heavy streaming
-- **Transcoding**: Move to a job queue (Redis/RabbitMQ) so workers scale independently
+- **Storage**: S3/R2 scales infinitely; HLS segments are static files well-suited for CDN caching at the edge
+- **Transcoding**: Move to a job queue (Redis/RabbitMQ) so workers scale independently of API servers
 - **Database**: MySQL handles concurrent connections well; add read replicas if needed
 
 ### Cost Efficiency
 
 - MinIO/S3 locally; AWS S3 or Cloudflare R2 in production — storage is cheap, pay only for what you store. R2 has zero egress fees, making it especially cost-effective for video streaming.
-- HLS segments are static files — perfect for Cloudflare CDN caching (serve once, cache at the edge everywhere)
+- HLS segments are static files — well-suited for CDN caching (serve once, cache at the edge everywhere)
 - HLS segment duration (~4 seconds) is chosen to balance startup latency and request overhead
 - Transcode workers can scale to zero when idle (no uploads = no compute cost)
 - No always-on GPU instances; FFmpeg runs on CPU with `-preset ultrafast`
