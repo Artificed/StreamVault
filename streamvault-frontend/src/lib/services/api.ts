@@ -52,6 +52,10 @@ export async function completeUpload(
 	return res.json() as Promise<CompleteUploadResponse>;
 }
 
+export async function abortUpload(videoId: string): Promise<void> {
+	await fetch(`${PUBLIC_API_URL}/api/uploads/${videoId}`, { method: 'DELETE' });
+}
+
 export async function uploadPartWithRetry(
 	url: string,
 	chunk: Blob,
@@ -113,7 +117,14 @@ export async function uploadFile(
 	for (let i = 0; i < Math.min(CONCURRENCY, totalParts); i++) {
 		workers.push(worker());
 	}
-	await Promise.all(workers);
+
+	try {
+		await Promise.all(workers);
+	} catch (err) {
+		// Clean up the orphaned multipart upload before re-throwing
+		await abortUpload(video_id);
+		throw err;
+	}
 
 	await completeUpload(video_id, upload_id, parts);
 

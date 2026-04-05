@@ -211,6 +211,34 @@ pub async fn get_hls_manifest(
     rewrite_manifest(&content, presigned)
 }
 
+pub async fn abort_upload(
+    db: &MySqlPool,
+    s3: &S3Service,
+    video_id: &str,
+) -> Result<(), AppError> {
+    let video = sqlx::query_as::<_, Video>("SELECT id, share_id, status, filename, s3_raw_key, s3_hls_key, upload_id FROM videos WHERE id = ?")
+        .bind(video_id)
+        .fetch_optional(db)
+        .await?
+        .ok_or(AppError::NotFound)?;
+
+    // Only abort if the upload is still in progress
+    if !matches!(video.status, VideoStatus::Uploading) {
+        return Ok(());
+    }
+
+    if let (Some(key), Some(upload_id)) = (video.s3_raw_key.as_deref(), video.upload_id.as_deref()) {
+        s3.abort_multipart_upload(key, upload_id).await?;
+    }
+
+    sqlx::query("UPDATE videos SET status = 'failed', updated_at = NOW() WHERE id = ?")
+        .bind(video_id)
+        .execute(db)
+        .await?;
+
+    Ok(())
+}
+
 pub async fn complete_upload(
     db: &MySqlPool,
     s3: &S3Service,

@@ -191,6 +191,23 @@ impl S3Service {
         Ok(())
     }
 
+    // Aborts an in-progress multipart upload, discarding all uploaded parts.
+    pub async fn abort_multipart_upload(
+        &self,
+        key: &str,
+        upload_id: &str,
+    ) -> Result<(), AppError> {
+        self.client
+            .abort_multipart_upload()
+            .bucket(&self.bucket)
+            .key(key)
+            .upload_id(upload_id)
+            .send()
+            .await
+            .map_err(|e| AppError::S3(format!("{e:?}")))?;
+        Ok(())
+    }
+
     // Downloads an S3 object to a local file path, streaming directly to disk
     // without buffering the full content in memory.
     pub async fn download_object(&self, key: &str, dest: &std::path::Path) -> Result<(), AppError> {

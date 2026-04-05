@@ -74,6 +74,15 @@ pub async fn initiate(
     ))
 }
 
+pub async fn abort(
+    State(state): State<AppState>,
+    Path(video_id): Path<String>,
+) -> Result<impl IntoResponse, AppError> {
+    video_service::abort_upload(&state.db, &state.s3, &video_id).await?;
+    tracing::info!(video_id = %video_id, "upload aborted");
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn complete(
     State(state): State<AppState>,
     Path(video_id): Path<String>,
