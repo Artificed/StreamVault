@@ -39,7 +39,7 @@ async fn run_transcode(
         .map_err(|e| AppError::Transcode(format!("failed to create hls dir: {e}")))?;
 
     let playlist_path = hls_dir.join("index.m3u8");
-    let segment_pattern = hls_dir.join("segment%03d.ts");
+    let segment_pattern = hls_dir.join("segment%05d.ts");
 
     let ffmpeg_result = timeout(
         FFMPEG_TIMEOUT,
