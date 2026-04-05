@@ -12,7 +12,7 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for design decisions and system overvie
 
 ```bash
 cp .env.example .env
-docker compose up --build
+docker compose up --build -d
 ```
 
 Open [http://localhost](http://localhost) in your browser.
@@ -26,7 +26,7 @@ Open [http://localhost](http://localhost) in your browser.
 ## Development
 
 ```bash
-docker compose -f docker-compose.dev.yml up --build
+docker compose -f docker-compose.dev.yml up --build -d
 ```
 
 Frontend runs on [http://localhost:3000](http://localhost:3000) with hot reload. Backend uses `cargo-watch` for auto-recompile.
