@@ -1,8 +1,9 @@
 <script lang="ts">
-	import { onMount, onDestroy, tick } from 'svelte';
+	import { onMount, onDestroy } from 'svelte';
 	import { PUBLIC_API_URL } from '$env/static/public';
 	import type { VideoResponse } from '$lib/types/video';
 	import { Card, CardContent, CardHeader, CardTitle } from '$lib/components/ui/card';
+	import { Button } from '$lib/components/ui/button';
 
 	let { shareId }: { shareId: string } = $props();
 
@@ -15,6 +16,7 @@
 	let videoEl: HTMLVideoElement | undefined = $state();
 	let hlsInstance: import('hls.js').default | null = null;
 	let pollInterval: ReturnType<typeof setInterval> | null = null;
+	let hlsReady: { url: string } | null = $state(null); // set when HLS becomes available during processing
 
 	async function loadVideo() {
 		try {
@@ -35,9 +37,12 @@
 	}
 
 	async function initHls(streamingUrl: string) {
-		const Hls = (await import('hls.js')).default;
 		if (!videoEl) return;
 
+		hlsInstance?.destroy();
+		hlsInstance = null;
+
+		const Hls = (await import('hls.js')).default;
 		if (Hls.isSupported()) {
 			const hls = new Hls();
 			hlsInstance = hls;
@@ -54,6 +59,11 @@
 		}
 	}
 
+	async function handleSwitchToHls(url: string) {
+		hlsReady = null;
+		await initHls(url);
+	}
+
 	function startPolling() {
 		pollInterval = setInterval(async () => {
 			try {
@@ -67,9 +77,9 @@
 				pollInterval = null;
 				viewState = { phase: 'loaded', video };
 
+				// Don't auto-switch — show a banner so the user can choose when to switch
 				if (video.status === 'ready' && video.streaming_url) {
-					await tick(); // wait for Svelte to render the <video> element before attaching hls.js
-					await initHls(video.streaming_url);
+					hlsReady = { url: video.streaming_url };
 				}
 			} catch {
 				// network blip — keep polling
@@ -88,7 +98,8 @@
 		if (viewState.phase !== 'loaded') return;
 		const video = viewState.video;
 
-		if (video.status === 'processing') {
+		if (video.status === 'processing' && video.streaming_url && videoEl) {
+			videoEl.src = video.streaming_url;
 			startPolling();
 			return;
 		}
@@ -118,18 +129,18 @@
 		{:else if viewState.video.status === 'failed'}
 			<p class="text-destructive text-sm">Transcoding failed for this video.</p>
 
-		{:else if viewState.video.status === 'processing'}
-			<p class="text-muted-foreground text-sm">Video is still being processed. Playing raw file in the meantime.</p>
-			{#if viewState.video.streaming_url}
-				<video controls class="w-full rounded-md bg-black" src={viewState.video.streaming_url}>
-					<track kind="captions" />
-					Your browser does not support the video tag.
-				</video>
-			{:else}
-				<p class="text-muted-foreground text-sm">No playback URL available yet.</p>
+		{:else if viewState.video.status === 'processing' || viewState.video.status === 'ready'}
+			{#if viewState.video.status === 'processing'}
+				<p class="text-muted-foreground text-sm">Video is still being processed. Playing raw file in the meantime.</p>
 			{/if}
-
-		{:else if viewState.video.status === 'ready'}
+			{#if hlsReady}
+				<div class="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
+					<span class="text-muted-foreground">Optimized version is ready.</span>
+					<Button variant="outline" size="sm" onclick={() => handleSwitchToHls(hlsReady!.url)}>
+						Switch to HLS
+					</Button>
+				</div>
+			{/if}
 			<video bind:this={videoEl} controls class="w-full rounded-md bg-black">
 				<track kind="captions" />
 				Your browser does not support the video tag.
