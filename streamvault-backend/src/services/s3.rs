@@ -10,15 +10,12 @@ use aws_sdk_s3::{
 
 use crate::{config::AppConfig, models::error::AppError};
 
-const UPLOAD_PRESIGN_EXPIRY: Duration = Duration::from_secs(3600); // 1 hour
-const DOWNLOAD_PRESIGN_EXPIRY: Duration = Duration::from_secs(21600); // 6 hours
+const UPLOAD_PRESIGN_EXPIRY: Duration = Duration::from_secs(3600);
+const DOWNLOAD_PRESIGN_EXPIRY: Duration = Duration::from_secs(21600);
 
 #[derive(Clone)]
 pub struct S3Service {
     client: Client,
-    // Separate client for presigning: presigning is local math (no network call), it just
-    // bakes the endpoint URL into the output URL string. Uses S3_PUBLIC_URL so presigned
-    // URLs contain a hostname the browser can reach, not the internal Docker hostname.
     presign_client: Client,
     bucket: String,
 }
@@ -56,7 +53,6 @@ impl S3Service {
         }
     }
 
-    // Initiates an S3 multipart upload and returns the upload ID.
     pub async fn create_multipart_upload(&self, key: &str) -> Result<String, AppError> {
         let output = self
             .client
@@ -72,7 +68,6 @@ impl S3Service {
             .ok_or_else(|| AppError::S3("no upload_id returned".to_string()))
     }
 
-    // Returns a presigned URL for uploading a single part.
     pub async fn presign_part_upload(
         &self,
         key: &str,
@@ -96,7 +91,6 @@ impl S3Service {
         Ok(presigned.uri().to_string())
     }
 
-    // Completes a multipart upload. `parts` is a list of (part_number, etag) pairs.
     pub async fn complete_multipart_upload(
         &self,
         key: &str,
@@ -130,7 +124,6 @@ impl S3Service {
         Ok(())
     }
 
-    // Returns a presigned URL for streaming/downloading an object.
     pub async fn presign_download(&self, key: &str) -> Result<String, AppError> {
         let presign_config = PresigningConfig::expires_in(DOWNLOAD_PRESIGN_EXPIRY)
             .map_err(|e| AppError::S3(format!("{e:?}")))?;
@@ -147,8 +140,6 @@ impl S3Service {
         Ok(presigned.uri().to_string())
     }
 
-    // Deletes all objects whose key starts with `prefix`. Used to clean up
-    // partial HLS segments on transcode failure.
     pub async fn delete_objects_with_prefix(&self, prefix: &str) -> Result<(), AppError> {
         let list = self
             .client
@@ -191,7 +182,6 @@ impl S3Service {
         Ok(())
     }
 
-    // Aborts an in-progress multipart upload, discarding all uploaded parts.
     pub async fn abort_multipart_upload(
         &self,
         key: &str,
@@ -208,8 +198,6 @@ impl S3Service {
         Ok(())
     }
 
-    // Downloads an S3 object to a local file path, streaming directly to disk
-    // without buffering the full content in memory.
     pub async fn download_object(&self, key: &str, dest: &std::path::Path) -> Result<(), AppError> {
         let output = self
             .client
@@ -232,7 +220,6 @@ impl S3Service {
         Ok(())
     }
 
-    // Downloads an S3 object and returns its contents as a UTF-8 string.
     pub async fn download_object_as_text(&self, key: &str) -> Result<String, AppError> {
         let output = self
             .client
@@ -254,8 +241,6 @@ impl S3Service {
             .map_err(|e| AppError::S3(format!("object is not valid UTF-8: {e}")))
     }
 
-    // Uploads a local file to S3 at the given key.
-    // `content_type` is optional; when provided it is set as the object's Content-Type header.
     pub async fn upload_file(
         &self,
         src: &std::path::Path,

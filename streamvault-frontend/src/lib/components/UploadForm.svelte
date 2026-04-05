@@ -9,7 +9,7 @@
 
 	let { onComplete = () => {} }: { onComplete?: () => void } = $props();
 
-	const MAX_SIZE = 1 * 1024 * 1024 * 1024; // 1 GB
+	const MAX_SIZE = 1 * 1024 * 1024 * 1024;
 	const ALLOWED_TYPES = [
 		'video/mp4',
 		'video/webm',

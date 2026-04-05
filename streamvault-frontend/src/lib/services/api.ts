@@ -12,7 +12,7 @@ export async function getVideos(): Promise<VideoListItem[]> {
 	return res.json() as Promise<VideoListItem[]>;
 }
 
-const CHUNK_SIZE = 5 * 1024 * 1024; // 5 MB — S3 minimum part size
+const CHUNK_SIZE = 5 * 1024 * 1024; 
 const MAX_RETRIES = 2;
 const CONCURRENCY = 3;
 
@@ -70,7 +70,7 @@ export async function uploadPartWithRetry(
 			if (!res.ok) {
 				throw new Error(`Part ${partNumber} returned HTTP ${res.status}`);
 			}
-			// S3 returns ETag as a quoted string e.g. "abc123" — strip the quotes
+
 			const etag = (res.headers.get('ETag') ?? '').replace(/"/g, '');
 			if (!etag) throw new Error(`Part ${partNumber}: missing ETag in response`);
 			return etag;
@@ -94,7 +94,6 @@ export async function uploadFile(
 	const uploadedPerPart = new Array<number>(totalParts).fill(0);
 	const parts: PartEtag[] = new Array(totalParts);
 
-	// Concurrency pool: CONCURRENCY workers each grab the next available part
 	let nextIndex = 0;
 
 	async function worker(): Promise<void> {
@@ -121,7 +120,6 @@ export async function uploadFile(
 	try {
 		await Promise.all(workers);
 	} catch (err) {
-		// Clean up the orphaned multipart upload before re-throwing
 		await abortUpload(video_id);
 		throw err;
 	}

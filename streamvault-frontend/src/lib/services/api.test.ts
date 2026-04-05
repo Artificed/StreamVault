@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { getVideos, initiateUpload, completeUpload, uploadPartWithRetry, abortUpload, uploadFile } from './api';
 
-const CHUNK_SIZE = 5 * 1024 * 1024; // must match api.ts
+const CHUNK_SIZE = 5 * 1024 * 1024; 
 
 beforeEach(() => {
   vi.restoreAllMocks();
@@ -35,7 +35,7 @@ describe('initiateUpload', () => {
     await initiateUpload(file);
 
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
-    expect(body.part_count).toBe(Math.ceil((12 * 1024 * 1024) / CHUNK_SIZE)); // 3
+    expect(body.part_count).toBe(Math.ceil((12 * 1024 * 1024) / CHUNK_SIZE)); 
   });
 
   it('calculates part_count = 1 for a file smaller than one chunk', async () => {
@@ -111,18 +111,19 @@ describe('uploadFile', () => {
     let callCount = 0;
     vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string, opts?: RequestInit) => {
       callCount++;
-      // First call: initiateUpload
+
       if (typeof url === 'string' && url.includes('/initiate')) {
         return Promise.resolve({ ok: true, json: () => Promise.resolve(makeInitiateResponse()) });
       }
-      // S3 part upload: always fail
+
       if (opts?.method === 'PUT') {
         return Promise.resolve({ ok: false, status: 500 });
       }
-      // abortUpload DELETE
+
       if (opts?.method === 'DELETE') {
         return Promise.resolve({ ok: true });
       }
+
       return Promise.resolve({ ok: true });
     }));
 
@@ -174,7 +175,7 @@ describe('uploadPartWithRetry', () => {
 
     const signal = new AbortController().signal;
     const etag = await uploadPartWithRetry('https://s3/url', new Blob(['data']), 1, signal);
-    expect(etag).toBe('abc123'); // quotes stripped
+    expect(etag).toBe('abc123');
   });
 
   it('retries on failure and succeeds on third attempt', async () => {
@@ -210,6 +211,6 @@ describe('uploadPartWithRetry', () => {
     await expect(
       uploadPartWithRetry('https://s3/url', new Blob(['data']), 1, controller.signal)
     ).rejects.toThrow();
-    expect(fetchMock).toHaveBeenCalledTimes(1); // no retries
+    expect(fetchMock).toHaveBeenCalledTimes(1); 
   });
 });

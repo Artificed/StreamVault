@@ -87,7 +87,6 @@ mod tests {
         assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
         let body = body_json(res).await;
         assert_eq!(body["error"], "internal server error");
-        // Ensure the raw sqlx error text is NOT in the response
         let body_str = body.to_string();
         assert!(!body_str.contains("RowNotFound"));
     }

@@ -16,7 +16,7 @@
 	let videoEl: HTMLVideoElement | undefined = $state();
 	let hlsInstance: import('hls.js').default | null = null;
 	let pollInterval: ReturnType<typeof setInterval> | null = null;
-	let hlsReady: { url: string } | null = $state(null); // set when HLS becomes available during processing
+	let hlsReady: { url: string } | null = $state(null); 
 
 	async function loadVideo() {
 		try {
@@ -77,12 +77,10 @@
 				pollInterval = null;
 				viewState = { phase: 'loaded', video };
 
-				// Don't auto-switch — show a banner so the user can choose when to switch
 				if (video.status === 'ready' && video.streaming_url) {
 					hlsReady = { url: video.streaming_url };
 				}
 			} catch {
-				// network blip — keep polling
 			}
 		}, 5000);
 	}

@@ -35,7 +35,6 @@
 					stopPolling();
 				}
 			} catch {
-				// silently ignore poll errors
 			}
 		}, 5000);
 	}

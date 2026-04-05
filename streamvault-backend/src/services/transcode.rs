@@ -5,7 +5,7 @@ use tokio::time::{timeout, Duration};
 
 use crate::{models::error::AppError, services::s3::S3Service};
 
-const FFMPEG_TIMEOUT: Duration = Duration::from_secs(600); // 10 minutes
+const FFMPEG_TIMEOUT: Duration = Duration::from_secs(600); 
 const UPLOAD_CONCURRENCY: usize = 5;
 
 pub async fn transcode_to_hls(
@@ -84,7 +84,6 @@ async fn run_transcode(
         return Err(AppError::Transcode("ffmpeg exited non-zero".to_string()));
     }
 
-    // Collect all HLS files then upload them concurrently
     let hls_s3_prefix = format!("videos/{video_id}/hls/");
     let mut entries = tokio::fs::read_dir(&hls_dir)
         .await
@@ -147,8 +146,6 @@ async fn cleanup_work_dir(path: &std::path::Path) {
     }
 }
 
-// Maps HLS file extensions to their standard MIME types
-// Returns `None` for unrecognised extensions so the Content-Type header is omitted
 fn hls_content_type(filename: &str) -> Option<&'static str> {
     if filename.ends_with(".m3u8") {
         Some("application/vnd.apple.mpegurl")

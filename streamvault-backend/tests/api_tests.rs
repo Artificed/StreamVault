@@ -193,7 +193,6 @@ async fn initiate_upload_rejects_zero_part_count() {
 async fn list_videos_excludes_uploading_status() {
     let (app, db, s3) = build_test_app().await;
 
-    // Initiate upload
     let body = json!({
         "filename": "test.mp4",
         "file_size": 5_000_000,
@@ -216,7 +215,6 @@ async fn list_videos_excludes_uploading_status() {
     let video_id = init_json["video_id"].as_str().unwrap().to_string();
     let share_id = init_json["share_id"].as_str().unwrap().to_string();
 
-    // List videos
     let list_res = app
         .oneshot(
             Request::builder()
@@ -258,7 +256,6 @@ async fn get_video_returns_404_for_unknown_share_id() {
 async fn complete_upload_transitions_status_to_processing() {
     let (app, db, s3) = build_test_app().await;
 
-    // Initiate a single-part upload
     let init_body = json!({
         "filename": "tiny.mp4",
         "file_size": 100,
@@ -283,7 +280,6 @@ async fn complete_upload_transitions_status_to_processing() {
     let upload_id = init_json["upload_id"].as_str().unwrap().to_string();
     let presigned_url = init_json["presigned_urls"][0].as_str().unwrap().to_string();
 
-    // Upload the single part to S3 via presigned URL
     let data = vec![0u8; 100];
     let client = reqwest::Client::new();
     let put_res = client
@@ -305,7 +301,6 @@ async fn complete_upload_transitions_status_to_processing() {
         .unwrap()
         .replace('"', "");
 
-    // Complete the upload
     let complete_body = json!({
         "upload_id": upload_id,
         "parts": [{ "part_number": 1, "etag": etag }]
@@ -326,7 +321,6 @@ async fn complete_upload_transitions_status_to_processing() {
     let complete_json = response_json(complete_res.into_body()).await;
     assert_eq!(complete_json["status"], "processing");
 
-    // Verify the video endpoint also reflects processing status
     let get_res = app
         .oneshot(
             Request::builder()
@@ -351,7 +345,6 @@ async fn complete_upload_transitions_status_to_processing() {
 async fn complete_upload_is_idempotent() {
     let (app, db, s3) = build_test_app().await;
 
-    // Initiate + upload + complete (same as above, condensed)
     let init_json = response_json(
         app.clone()
             .oneshot(
@@ -400,7 +393,6 @@ async fn complete_upload_is_idempotent() {
         "parts": [{ "part_number": 1, "etag": etag }]
     });
 
-    // First complete — should succeed
     let res1 = app
         .clone()
         .oneshot(
@@ -415,7 +407,6 @@ async fn complete_upload_is_idempotent() {
         .unwrap();
     assert_eq!(res1.status(), StatusCode::OK);
 
-    // Second complete — should also succeed (idempotent)
     let res2 = app
         .oneshot(
             Request::builder()
@@ -476,7 +467,6 @@ async fn abort_upload_returns_204_and_sets_status_failed() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::NO_CONTENT);
 
-    // Status should now be failed
     let get_res = app
         .oneshot(
             Request::builder()
@@ -540,14 +530,12 @@ async fn abort_upload_is_noop_when_already_processing() {
 
     let video_id = init_json["video_id"].as_str().unwrap().to_string();
 
-    // Manually advance to processing
     sqlx::query("UPDATE videos SET status = 'processing' WHERE id = ?")
         .bind(&video_id)
         .execute(&db)
         .await
         .unwrap();
 
-    // Abort should be a no-op — returns 204, status stays processing
     let res = app
         .oneshot(
             Request::builder()
@@ -574,7 +562,6 @@ async fn abort_upload_is_noop_when_already_processing() {
 async fn manifest_returns_400_when_video_not_ready() {
     let (app, db, s3) = build_test_app().await;
 
-    // Create a video in uploading status
     let init_json = response_json(
         app.clone()
             .oneshot(
@@ -602,7 +589,6 @@ async fn manifest_returns_400_when_video_not_ready() {
     let video_id = init_json["video_id"].as_str().unwrap().to_string();
     let share_id = init_json["share_id"].as_str().unwrap().to_string();
 
-    // Manually set status to 'processing' so the video is visible but not ready
     sqlx::query("UPDATE videos SET status = 'processing' WHERE id = ?")
         .bind(&video_id)
         .execute(&db)

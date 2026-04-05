@@ -8,12 +8,12 @@ RUN apt-get update && apt-get install -y \
 
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
-# Cache dependency build
+
 RUN mkdir src && echo "fn main() {}" > src/main.rs && cargo build --release && rm -rf src
 
 COPY src ./src
 COPY migrations ./migrations
-# Touch main.rs so cargo knows it changed
+
 RUN touch src/main.rs && cargo build --release
 
 # Runtime stage

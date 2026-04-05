@@ -82,7 +82,6 @@ mod tests {
     }
 }
 
-/// Lightweight projection used for the video list endpoint.
 #[derive(Debug, Clone, FromRow)]
 pub struct VideoSummary {
     pub id: String,

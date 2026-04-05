@@ -16,7 +16,7 @@ const ALLOWED_MIME_TYPES: &[&str] = &[
     "video/x-matroska",
 ];
 
-const MAX_FILE_SIZE: i64 = 1_073_741_824; // 1 GiB
+const MAX_FILE_SIZE: i64 = 1_073_741_824; 
 
 pub async fn list_videos(db: &MySqlPool) -> Result<Vec<VideoSummary>, AppError> {
     let videos = sqlx::query_as::<_, VideoSummary>(
@@ -151,7 +151,6 @@ pub async fn get_video_by_share_id(
 
     let streaming_url = match video.status {
         VideoStatus::Ready => {
-            // Return the backend manifest proxy URL so hls.js gets presigned segment URLs.
             Some(format!("{api_base_url}/api/videos/{share_id}/manifest"))
         }
         VideoStatus::Processing => {
@@ -167,8 +166,6 @@ pub async fn get_video_by_share_id(
     Ok((video, streaming_url))
 }
 
-/// Downloads the HLS playlist from S3, rewrites each segment line with a
-/// presigned URL, and returns the modified m3u8 content.
 pub async fn get_hls_manifest(
     db: &MySqlPool,
     s3: &S3Service,
@@ -188,7 +185,6 @@ pub async fn get_hls_manifest(
         .s3_hls_key
         .ok_or_else(|| AppError::Internal("missing s3_hls_key".to_string()))?;
 
-    // Derive the HLS directory prefix from the key, e.g. "videos/{id}/hls/"
     let hls_prefix = hls_key
         .rsplitn(2, '/')
         .nth(1)
@@ -197,7 +193,6 @@ pub async fn get_hls_manifest(
 
     let content = s3.download_object_as_text(&hls_key).await?;
 
-    // Build S3 keys for each segment line, then presign them all concurrently.
     let segment_keys: Vec<String> = content
         .lines()
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
@@ -222,7 +217,6 @@ pub async fn abort_upload(
         .await?
         .ok_or(AppError::NotFound)?;
 
-    // Only abort if the upload is still in progress
     if !matches!(video.status, VideoStatus::Uploading) {
         return Ok(());
     }
@@ -246,7 +240,6 @@ pub async fn complete_upload(
     upload_id: &str,
     parts: Vec<(i32, String)>,
 ) -> Result<(Video, bool), AppError> {
-    // Fetch to validate the request (upload_id, s3_raw_key) and handle terminal states.
     let video = sqlx::query_as::<_, Video>("SELECT id, share_id, status, filename, s3_raw_key, s3_hls_key, upload_id FROM videos WHERE id = ?")
         .bind(video_id)
         .fetch_optional(db)
@@ -272,8 +265,6 @@ pub async fn complete_upload(
         .as_deref()
         .ok_or_else(|| AppError::Internal("missing s3_raw_key on video record".to_string()))?;
 
-    // Atomically claim the transition. Only the first caller to win this UPDATE proceeds;
-    // a concurrent /complete call will see rows_affected = 0 and return early.
     let result =
         sqlx::query("UPDATE videos SET status = 'processing', updated_at = NOW() WHERE id = ? AND status = 'uploading'")
             .bind(video_id)
@@ -281,7 +272,6 @@ pub async fn complete_upload(
             .await?;
 
     if result.rows_affected() == 0 {
-        // Another request already transitioned this video; re-fetch the current state.
         let current = sqlx::query_as::<_, Video>("SELECT id, share_id, status, filename, s3_raw_key, s3_hls_key, upload_id FROM videos WHERE id = ?")
             .bind(video_id)
             .fetch_one(db)
@@ -334,18 +324,17 @@ mod tests {
     #[test]
     fn file_size_boundaries() {
         assert!(validate_upload_params(0, "video/mp4", 1).is_err());
-        assert!(validate_upload_params(1, "video/mp4", 1).is_ok()); // minimum
-        assert!(validate_upload_params(1_073_741_824, "video/mp4", 1).is_ok()); // exactly 1 GiB
+        assert!(validate_upload_params(1, "video/mp4", 1).is_ok()); 
+        assert!(validate_upload_params(1_073_741_824, "video/mp4", 1).is_ok()); 
         assert!(validate_upload_params(1_073_741_825, "video/mp4", 1).is_err());
-        // 1 byte over
     }
 
     #[test]
     fn part_count_boundaries() {
         assert!(validate_upload_params(1, "video/mp4", 0).is_err());
-        assert!(validate_upload_params(1, "video/mp4", 1).is_ok()); // minimum
-        assert!(validate_upload_params(1, "video/mp4", 10_000).is_ok()); // maximum
-        assert!(validate_upload_params(1, "video/mp4", 10_001).is_err()); // over
+        assert!(validate_upload_params(1, "video/mp4", 1).is_ok()); 
+        assert!(validate_upload_params(1, "video/mp4", 10_000).is_ok()); 
+        assert!(validate_upload_params(1, "video/mp4", 10_001).is_err());
     }
 
     #[test]
@@ -377,14 +366,13 @@ mod tests {
         let content = "#EXTM3U\n\nsegment000.ts\n\n#EXT-X-ENDLIST";
         let urls = vec!["https://s3/seg0".to_string()];
         let result = rewrite_manifest(content, urls).unwrap();
-        // trailing \n produces one extra empty string from lines(), filter it out
         assert_eq!(result.trim_end_matches('\n').lines().filter(|l| l.is_empty()).count(), 2);
     }
 
     #[test]
     fn url_count_mismatch_returns_error() {
         let content = "#EXTM3U\nsegment000.ts\nsegment001.ts";
-        let urls = vec!["https://s3/seg0".to_string()]; // only 1 URL for 2 segments
+        let urls = vec!["https://s3/seg0".to_string()];
         assert!(rewrite_manifest(content, urls).is_err());
     }
 }
