@@ -67,3 +67,20 @@ cargo test --test api_tests
 cd streamvault-frontend
 npm test
 ```
+
+## Linting
+
+### Backend
+
+```bash
+cd streamvault-backend
+cargo fmt --check && cargo clippy -- -D warnings
+```
+
+### Frontend
+
+```bash
+cd streamvault-frontend
+npm run lint
+npx svelte-check
+```
