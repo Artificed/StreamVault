@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { resolve } from '$app/paths';
 	import { getVideos } from '$lib/services/api';
 	import type { VideoListItem } from '$lib/types/video';
 	import { Card, CardContent, CardHeader, CardTitle } from '$lib/components/ui/card';
@@ -28,13 +29,12 @@
 	function startPolling() {
 		if (pollInterval) return;
 		pollInterval = setInterval(async () => {
-			try {
-				const videos = await getVideos();
-				state = { phase: 'done', videos };
-				if (!videos.some((v) => v.status === 'processing')) {
-					stopPolling();
-				}
-			} catch {}
+			const videos = await getVideos().catch(() => null);
+			if (!videos) return;
+			state = { phase: 'done', videos };
+			if (!videos.some((v) => v.status === 'processing')) {
+				stopPolling();
+			}
 		}, 2000);
 	}
 
@@ -84,11 +84,11 @@
 	</CardHeader>
 	<CardContent>
 		{#if state.phase === 'loading'}
-			<p class="text-muted-foreground text-sm">Loading...</p>
+			<p class="text-sm text-muted-foreground">Loading...</p>
 		{:else if state.phase === 'error'}
-			<p class="text-destructive text-sm">Could not load videos.</p>
+			<p class="text-sm text-destructive">Could not load videos.</p>
 		{:else if state.videos.length === 0}
-			<p class="text-muted-foreground text-sm">No videos yet.</p>
+			<p class="text-sm text-muted-foreground">No videos yet.</p>
 		{:else}
 			<ul class="divide-y">
 				{#each state.videos as video (video.video_id)}
@@ -97,15 +97,15 @@
 							<p class="truncate text-sm font-medium">
 								{video.filename ?? 'Untitled'}
 							</p>
-							<p class="text-muted-foreground text-xs">
+							<p class="text-xs text-muted-foreground">
 								<span class={statusStyles[video.status]}>{video.status}</span>
 								· {formatDate(video.created_at)}
 							</p>
 						</div>
 						{#if video.status === 'ready' || video.status === 'processing'}
 							<a
-								href="/watch/{video.share_id}"
-								class="text-primary shrink-0 text-sm font-medium underline-offset-4 hover:underline"
+								href={resolve('/watch/[shareId]', { shareId: video.share_id })}
+								class="shrink-0 text-sm font-medium text-primary underline-offset-4 hover:underline"
 							>
 								Watch
 							</a>

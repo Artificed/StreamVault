@@ -16,7 +16,7 @@
 	let videoEl: HTMLVideoElement | undefined = $state();
 	let hlsInstance: import('hls.js').default | null = null;
 	let pollInterval: ReturnType<typeof setInterval> | null = null;
-	let hlsReady: { url: string } | null = $state(null); 
+	let hlsReady: { url: string } | null = $state(null);
 
 	async function loadVideo() {
 		try {
@@ -66,21 +66,18 @@
 
 	function startPolling() {
 		pollInterval = setInterval(async () => {
-			try {
-				const res = await fetch(`${PUBLIC_API_URL}/api/videos/${shareId}`);
-				if (!res.ok) return;
-				const video: VideoResponse = await res.json();
+			const res = await fetch(`${PUBLIC_API_URL}/api/videos/${shareId}`).catch(() => null);
+			if (!res?.ok) return;
+			const video: VideoResponse = await res.json();
 
-				if (video.status === 'processing') return;
+			if (video.status === 'processing') return;
 
-				clearInterval(pollInterval!);
-				pollInterval = null;
-				viewState = { phase: 'loaded', video };
+			clearInterval(pollInterval!);
+			pollInterval = null;
+			viewState = { phase: 'loaded', video };
 
-				if (video.status === 'ready' && video.streaming_url) {
-					hlsReady = { url: video.streaming_url };
-				}
-			} catch {
+			if (video.status === 'ready' && video.streaming_url) {
+				hlsReady = { url: video.streaming_url };
 			}
 		}, 2000);
 	}
@@ -114,25 +111,24 @@
 			<CardTitle class="truncate">{viewState.video.filename}</CardTitle>
 		</CardHeader>
 	{/if}
-	<CardContent class="p-4 space-y-4">
+	<CardContent class="space-y-4 p-4">
 		{#if viewState.phase === 'loading'}
-			<p class="text-muted-foreground text-sm">Loading...</p>
-
+			<p class="text-sm text-muted-foreground">Loading...</p>
 		{:else if viewState.phase === 'error'}
-			<p class="text-destructive text-sm">{viewState.message}</p>
-
+			<p class="text-sm text-destructive">{viewState.message}</p>
 		{:else if viewState.video.status === 'uploading'}
-			<p class="text-muted-foreground text-sm">This video is still uploading. Please check back shortly.</p>
-
+			<p class="text-sm text-muted-foreground">
+				This video is still uploading. Please check back shortly.
+			</p>
 		{:else if viewState.video.status === 'failed'}
-			<p class="text-destructive text-sm">Transcoding failed for this video.</p>
-
+			<p class="text-sm text-destructive">Transcoding failed for this video.</p>
 		{:else if viewState.video.status === 'cancelled'}
-			<p class="text-muted-foreground text-sm">This upload was cancelled.</p>
-
+			<p class="text-sm text-muted-foreground">This upload was cancelled.</p>
 		{:else if viewState.video.status === 'processing' || viewState.video.status === 'ready'}
 			{#if viewState.video.status === 'processing'}
-				<p class="text-muted-foreground text-sm">Video is still being processed. Playing raw file in the meantime.</p>
+				<p class="text-sm text-muted-foreground">
+					Video is still being processed. Playing raw file in the meantime.
+				</p>
 			{/if}
 			{#if hlsReady}
 				<div class="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
