@@ -16,7 +16,7 @@ const ALLOWED_MIME_TYPES: &[&str] = &[
     "video/x-matroska",
 ];
 
-const MAX_FILE_SIZE: i64 = 1_073_741_824; 
+const MAX_FILE_SIZE: i64 = 1_073_741_824;
 
 pub async fn list_videos(db: &MySqlPool) -> Result<Vec<VideoSummary>, AppError> {
     let videos = sqlx::query_as::<_, VideoSummary>(
@@ -150,9 +150,7 @@ pub async fn get_video_by_share_id(
         .ok_or(AppError::NotFound)?;
 
     let streaming_url = match video.status {
-        VideoStatus::Ready => {
-            Some(format!("{api_base_url}/api/videos/{share_id}/manifest"))
-        }
+        VideoStatus::Ready => Some(format!("{api_base_url}/api/videos/{share_id}/manifest")),
         VideoStatus::Processing => {
             let key = video
                 .s3_raw_key
@@ -186,8 +184,8 @@ pub async fn get_hls_manifest(
         .ok_or_else(|| AppError::Internal("missing s3_hls_key".to_string()))?;
 
     let hls_prefix = hls_key
-        .rsplitn(2, '/')
-        .nth(1)
+        .rsplit_once('/')
+        .map(|x| x.0)
         .map(|p| format!("{p}/"))
         .ok_or_else(|| AppError::Internal("invalid hls_key format".to_string()))?;
 
@@ -222,7 +220,8 @@ pub async fn abort_upload(
         return Ok(());
     }
 
-    if let (Some(key), Some(upload_id)) = (video.s3_raw_key.as_deref(), video.upload_id.as_deref()) {
+    if let (Some(key), Some(upload_id)) = (video.s3_raw_key.as_deref(), video.upload_id.as_deref())
+    {
         s3.abort_multipart_upload(key, upload_id).await?;
     }
 
@@ -327,16 +326,16 @@ mod tests {
     #[test]
     fn file_size_boundaries() {
         assert!(validate_upload_params(0, "video/mp4", 1).is_err());
-        assert!(validate_upload_params(1, "video/mp4", 1).is_ok()); 
-        assert!(validate_upload_params(1_073_741_824, "video/mp4", 1).is_ok()); 
+        assert!(validate_upload_params(1, "video/mp4", 1).is_ok());
+        assert!(validate_upload_params(1_073_741_824, "video/mp4", 1).is_ok());
         assert!(validate_upload_params(1_073_741_825, "video/mp4", 1).is_err());
     }
 
     #[test]
     fn part_count_boundaries() {
         assert!(validate_upload_params(1, "video/mp4", 0).is_err());
-        assert!(validate_upload_params(1, "video/mp4", 1).is_ok()); 
-        assert!(validate_upload_params(1, "video/mp4", 10_000).is_ok()); 
+        assert!(validate_upload_params(1, "video/mp4", 1).is_ok());
+        assert!(validate_upload_params(1, "video/mp4", 10_000).is_ok());
         assert!(validate_upload_params(1, "video/mp4", 10_001).is_err());
     }
 
@@ -369,7 +368,14 @@ mod tests {
         let content = "#EXTM3U\n\nsegment000.ts\n\n#EXT-X-ENDLIST";
         let urls = vec!["https://s3/seg0".to_string()];
         let result = rewrite_manifest(content, urls).unwrap();
-        assert_eq!(result.trim_end_matches('\n').lines().filter(|l| l.is_empty()).count(), 2);
+        assert_eq!(
+            result
+                .trim_end_matches('\n')
+                .lines()
+                .filter(|l| l.is_empty())
+                .count(),
+            2
+        );
     }
 
     #[test]

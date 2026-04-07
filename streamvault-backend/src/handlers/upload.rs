@@ -100,14 +100,9 @@ pub async fn complete(
         .map(|p| (p.part_number, p.etag))
         .collect();
 
-    let (video, did_transition) = video_service::complete_upload(
-        &state.db,
-        &state.s3,
-        &video_id,
-        &body.upload_id,
-        parts,
-    )
-    .await?;
+    let (video, did_transition) =
+        video_service::complete_upload(&state.db, &state.s3, &video_id, &body.upload_id, parts)
+            .await?;
 
     if did_transition {
         let s3_raw_key = video

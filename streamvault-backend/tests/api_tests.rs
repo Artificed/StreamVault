@@ -1,8 +1,3 @@
-//! Integration tests for the StreamVault API.
-//!
-//! Prerequisites: MySQL and MinIO must be running.
-//! docker compose -f docker-compose.dev.yml up -d mysql minio minio-init
-
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
@@ -56,8 +51,14 @@ async fn response_json(body: axum::body::Body) -> Value {
     serde_json::from_slice(&bytes).unwrap()
 }
 
-async fn cleanup(db: &sqlx::MySqlPool, s3: &streamvault_backend::services::s3::S3Service, video_id: &str) {
-    s3.delete_objects_with_prefix(&format!("videos/{video_id}/")).await.ok();
+async fn cleanup(
+    db: &sqlx::MySqlPool,
+    s3: &streamvault_backend::services::s3::S3Service,
+    video_id: &str,
+) {
+    s3.delete_objects_with_prefix(&format!("videos/{video_id}/"))
+        .await
+        .ok();
     sqlx::query("DELETE FROM videos WHERE id = ?")
         .bind(video_id)
         .execute(db)

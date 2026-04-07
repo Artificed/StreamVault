@@ -6,11 +6,7 @@ use axum::{
 };
 use serde::Serialize;
 
-use crate::{
-    models::error::AppError,
-    services::video as video_service,
-    AppState,
-};
+use crate::{models::error::AppError, services::video as video_service, AppState};
 
 #[derive(Serialize)]
 pub struct VideoListItem {
@@ -30,9 +26,7 @@ pub struct VideoResponse {
     pub streaming_url: Option<String>,
 }
 
-pub async fn list_videos(
-    State(state): State<AppState>,
-) -> Result<impl IntoResponse, AppError> {
+pub async fn list_videos(State(state): State<AppState>) -> Result<impl IntoResponse, AppError> {
     let videos = video_service::list_videos(&state.db).await?;
     let items: Vec<VideoListItem> = videos
         .into_iter()

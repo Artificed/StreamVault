@@ -182,11 +182,7 @@ impl S3Service {
         Ok(())
     }
 
-    pub async fn abort_multipart_upload(
-        &self,
-        key: &str,
-        upload_id: &str,
-    ) -> Result<(), AppError> {
+    pub async fn abort_multipart_upload(&self, key: &str, upload_id: &str) -> Result<(), AppError> {
         self.client
             .abort_multipart_upload()
             .bucket(&self.bucket)

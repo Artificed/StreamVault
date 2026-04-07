@@ -20,10 +20,7 @@ async fn main() {
         .await
         .unwrap();
 
-    sqlx::migrate!("./migrations")
-        .run(&db)
-        .await
-        .unwrap();
+    sqlx::migrate!("./migrations").run(&db).await.unwrap();
 
     let s3 = S3Service::new(&config);
 
@@ -34,7 +31,11 @@ async fn main() {
         .config
         .cors_origin
         .split(',')
-        .map(|o| o.trim().parse().expect("CORS_ORIGIN contains an invalid origin"))
+        .map(|o| {
+            o.trim()
+                .parse()
+                .expect("CORS_ORIGIN contains an invalid origin")
+        })
         .collect();
 
     let cors = CorsLayer::new()

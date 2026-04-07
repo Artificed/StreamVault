@@ -5,15 +5,10 @@ use tokio::time::{timeout, Duration};
 
 use crate::{models::error::AppError, services::s3::S3Service};
 
-const FFMPEG_TIMEOUT: Duration = Duration::from_secs(600); 
+const FFMPEG_TIMEOUT: Duration = Duration::from_secs(600);
 const UPLOAD_CONCURRENCY: usize = 5;
 
-pub async fn transcode_to_hls(
-    db: MySqlPool,
-    s3: S3Service,
-    video_id: String,
-    s3_raw_key: String,
-) {
+pub async fn transcode_to_hls(db: MySqlPool, s3: S3Service, video_id: String, s3_raw_key: String) {
     if let Err(e) = run_transcode(&db, &s3, &video_id, &s3_raw_key).await {
         tracing::error!(video_id = %video_id, error = %e, "transcode task failed");
     }
@@ -44,14 +39,22 @@ async fn run_transcode(
     let ffmpeg_result = timeout(
         FFMPEG_TIMEOUT,
         Command::new("ffmpeg")
-            .arg("-i").arg(&local_raw_path)
-            .arg("-c:v").arg("libx264")
-            .arg("-preset").arg("ultrafast")
-            .arg("-c:a").arg("aac")
-            .arg("-f").arg("hls")
-            .arg("-hls_time").arg("4")
-            .arg("-hls_playlist_type").arg("vod")
-            .arg("-hls_segment_filename").arg(&segment_pattern)
+            .arg("-i")
+            .arg(&local_raw_path)
+            .arg("-c:v")
+            .arg("libx264")
+            .arg("-preset")
+            .arg("ultrafast")
+            .arg("-c:a")
+            .arg("aac")
+            .arg("-f")
+            .arg("hls")
+            .arg("-hls_time")
+            .arg("4")
+            .arg("-hls_playlist_type")
+            .arg("vod")
+            .arg("-hls_segment_filename")
+            .arg(&segment_pattern)
             .arg(&playlist_path)
             .output(),
     )
@@ -162,7 +165,10 @@ mod tests {
 
     #[test]
     fn m3u8_returns_correct_content_type() {
-        assert_eq!(hls_content_type("index.m3u8"), Some("application/vnd.apple.mpegurl"));
+        assert_eq!(
+            hls_content_type("index.m3u8"),
+            Some("application/vnd.apple.mpegurl")
+        );
     }
 
     #[test]
