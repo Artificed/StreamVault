@@ -2,6 +2,15 @@
 
 A minimal private video streaming service. Upload a video, get a shareable link, stream it in the browser.
 
+## Demo
+
+<a href="https://www.youtube.com/watch?v=LRICpnO8W-M"><img src="https://img.youtube.com/vi/LRICpnO8W-M/maxresdefault.jpg" width="1000" /></a>
+
+## Screenshots
+
+<img src="./docs/images/upload.png" width="1000" />
+<img src="./docs/images/watch.png" width="1000" />
+
 See [ARCHITECTURE.md](./docs/ARCHITECTURE.md) for design decisions and system overview.
 
 ## Prerequisites
