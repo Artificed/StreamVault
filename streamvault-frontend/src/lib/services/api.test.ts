@@ -183,8 +183,9 @@ describe('uploadFile', () => {
 
 		await expect(uploadFile(file, () => {}, signal)).rejects.toThrow();
 
-		const calls: Array<[string, RequestInit | undefined]> = (fetch as ReturnType<typeof vi.fn>).mock
-			.calls;
+		const calls = (fetch as ReturnType<typeof vi.fn>).mock.calls as Array<
+			[string, RequestInit | undefined]
+		>;
 		const abortCall = calls.find(([, opts]) => opts?.method === 'DELETE');
 		expect(abortCall).toBeDefined();
 		expect(abortCall![0]).toContain('/api/uploads/v1');
@@ -214,8 +215,9 @@ describe('uploadFile', () => {
 
 		await expect(uploadFile(file, () => {}, controller.signal)).rejects.toThrow();
 
-		const calls: Array<[string, RequestInit | undefined]> = (fetch as ReturnType<typeof vi.fn>).mock
-			.calls;
+		const calls = (fetch as ReturnType<typeof vi.fn>).mock.calls as Array<
+			[string, RequestInit | undefined]
+		>;
 		const abortCall = calls.find(([, opts]) => opts?.method === 'DELETE');
 		expect(abortCall).toBeDefined();
 		expect(abortCall![0]).toContain('/api/uploads/v1');
